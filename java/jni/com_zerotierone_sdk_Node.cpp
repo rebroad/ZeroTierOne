@@ -33,6 +33,7 @@
 #include <ZeroTierOne.h>
 #include "Node.hpp"
 #include "Mutex.hpp"
+#include "Packet.hpp"
 #include "WorldJson.hpp"
 
 #include <nlohmann/json.hpp>
@@ -1064,6 +1065,7 @@ JNIEXPORT jobject JNICALL Java_com_zerotier_sdk_Node_processWirePacket(
     jlong id,
     jlong in_now,
     jlong in_localSocket,
+    jint in_localPort,
     jobject in_remoteAddress,
     jbyteArray in_packetData,
     jlongArray out_nextBackgroundTaskDeadline)
@@ -1101,7 +1103,7 @@ JNIEXPORT jobject JNICALL Java_com_zerotier_sdk_Node_processWirePacket(
 
     int64_t nextBackgroundTaskDeadline = 0;
 
-    ZT_ResultCode rc = ZT_Node_processWirePacket(
+    ZT_ResultCode rc = ZT_Node_processWirePacketWithPort(
         node,
         NULL,
         now,
@@ -1109,7 +1111,8 @@ JNIEXPORT jobject JNICALL Java_com_zerotier_sdk_Node_processWirePacket(
         &remoteAddress,
         localData,
         packetLength,
-        &nextBackgroundTaskDeadline);
+        &nextBackgroundTaskDeadline,
+        (unsigned int)in_localPort);
     if (env->ExceptionCheck()) {
         LOGE("Exception calling ZT_Node_processWirePacket");
         free(localData);
@@ -1127,6 +1130,49 @@ JNIEXPORT jobject JNICALL Java_com_zerotier_sdk_Node_processWirePacket(
     env->ReleasePrimitiveArrayCritical(out_nextBackgroundTaskDeadline, outDeadline, 0);
 
     return createResultObject(env, rc);
+}
+
+JNIEXPORT void JNICALL Java_com_zerotier_sdk_Node_recordSentPacket(
+    JNIEnv *env, jobject obj,
+    jlong id,
+    jlong in_now,
+    jobject in_remoteAddress,
+    jint in_localPort,
+    jbyteArray in_packetData)
+{
+    ZT_Node *node = findNode((int64_t)id);
+    if ((! node) || (! in_remoteAddress) || (! in_packetData) || (in_localPort <= 0))
+        return;
+    sockaddr_storage remoteAddress = fromSocketAddressObject(env, in_remoteAddress);
+    if (env->ExceptionCheck() || isSocketAddressEmpty(remoteAddress))
+        return;
+    const jsize packetLength = env->GetArrayLength(in_packetData);
+    if (packetLength < ZT_PROTO_MIN_PACKET_LENGTH)
+        return;
+    std::vector<jbyte> packetData((size_t)packetLength);
+    env->GetByteArrayRegion(in_packetData, 0, packetLength, packetData.data());
+    if (env->ExceptionCheck())
+        return;
+    try {
+        const ZeroTier::Packet packet(packetData.data(), (unsigned int)packetLength);
+        reinterpret_cast<ZeroTier::Node*>(node)->recordPeerPort(
+            (int64_t)in_now, packet.destination(), ZeroTier::InetAddress(&remoteAddress),
+            (unsigned int)in_localPort, false);
+    }
+    catch (...) {
+    }
+}
+
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_statsJson(
+    JNIEnv *env, jobject obj, jlong id, jint primaryPort)
+{
+    ZT_Node *node = findNode((int64_t)id);
+    if (! node)
+        return NULL;
+    const unsigned int port = (primaryPort > 0) ? (unsigned int)primaryPort : 0;
+    const std::vector<unsigned int> actualBoundPorts = port ? std::vector<unsigned int>(1, port) : std::vector<unsigned int>();
+    const std::string json = reinterpret_cast<ZeroTier::Node*>(node)->statsJson(port, 0, 0, actualBoundPorts);
+    return env->NewStringUTF(json.c_str());
 }
 
 /*

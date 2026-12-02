@@ -1816,6 +1816,10 @@ ZT_SDK_API void ZT_Node_delete(ZT_Node* node);
 ZT_SDK_API enum ZT_ResultCode
 ZT_Node_processWirePacket(ZT_Node* node, void* tptr, int64_t now, int64_t localSocket, const struct sockaddr_storage* remoteAddress, const void* packetData, unsigned int packetLength, volatile int64_t* nextBackgroundTaskDeadline);
 
+/** Process a packet received from the physical wire and record its local UDP port for peer stats. */
+ZT_SDK_API enum ZT_ResultCode
+ZT_Node_processWirePacketWithPort(ZT_Node* node, void* tptr, int64_t now, int64_t localSocket, const struct sockaddr_storage* remoteAddress, const void* packetData, unsigned int packetLength, volatile int64_t* nextBackgroundTaskDeadline, unsigned int localPort);
+
 /**
  * Process a frame from a virtual network port (tap)
  *

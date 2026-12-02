@@ -258,8 +258,103 @@ ZT_ResultCode Node::processWirePacket(void* tptr,
 		}
 	}	// TODO: add an explicit out flag (e.g. sourcePeerAuthenticated) so callers can distinguish "unknown" from
 		// "known non-zero".
+	if (authenticatedZtAddr && localPort) {
+		recordPeerPort(now, authenticatedZtAddr, InetAddress(remoteIpAddr), localPort, true);
+	}
 
 	return ZT_RESULT_OK;
+}
+
+void Node::recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming)
+{
+	if ((! peer) || (! remote) || (! localPort))
+		return;
+	const std::pair<Address, InetAddress> ipKey(peer, remote.ipOnly());
+	const std::pair<Address, InetAddress> endpointKey(peer, remote);
+	auto update = [&](std::map<std::pair<Address, InetAddress>, PeerPortStats>& stats,
+				  const std::pair<Address, InetAddress>& key, size_t maxEntries) {
+		auto it = stats.find(key);
+		if (it == stats.end() && stats.size() >= maxEntries) {
+			auto oldest = stats.begin();
+			for (auto candidate = stats.begin(); candidate != stats.end(); ++candidate) {
+				if (candidate->second.lastSeen < oldest->second.lastSeen)
+					oldest = candidate;
+			}
+			stats.erase(oldest);
+			it = stats.end();
+		}
+		PeerPortStats& entry = (it == stats.end()) ? stats[key] : it->second;
+		++(incoming ? entry.incoming[localPort] : entry.outgoing[localPort]);
+		entry.lastSeen = (uint64_t)now;
+	};
+	{
+		Mutex::Lock lock(_peerPortStats_m);
+		update(_peerPortStats, ipKey, 4096);
+	}
+	{
+		Mutex::Lock lock(_peerEndpointStats_m);
+		update(_peerEndpointStats, endpointKey, 4096);
+	}
+}
+
+std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort, unsigned int tertiaryPort,
+						   const std::vector<unsigned int>& actualBoundPorts) const
+{
+	nlohmann::json stats = nlohmann::json::object();
+	nlohmann::json ports = nlohmann::json::object();
+	ports["primary"] = primaryPort;
+	ports["secondary"] = secondaryPort;
+	ports["tertiary"] = tertiaryPort;
+	ports["actualBoundPorts"] = actualBoundPorts;
+	stats["ports"] = ports;
+	auto portCounts = [](const std::map<unsigned int, uint64_t>& counts) {
+		nlohmann::json result = nlohmann::json::object();
+		for (const auto& count : counts)
+			result[std::to_string(count.first)] = count.second;
+		return result;
+	};
+	nlohmann::json peerRows = nlohmann::json::array();
+	{
+		Mutex::Lock lock(_peerPortStats_m);
+		for (const auto& entry : _peerPortStats) {
+			char peerText[16], ipText[64];
+			entry.first.first.toString(peerText);
+			entry.first.second.toIpString(ipText);
+			nlohmann::json row = nlohmann::json::object();
+			row["ztAddress"] = peerText;
+			row["ipAddress"] = ipText;
+			row["lastSeen"] = entry.second.lastSeen;
+			row["incomingPorts"] = portCounts(entry.second.incoming);
+			row["outgoingPorts"] = portCounts(entry.second.outgoing);
+			row["primaryIncoming"] = entry.second.incoming.count(primaryPort) ? entry.second.incoming.at(primaryPort) : 0;
+			row["primaryOutgoing"] = entry.second.outgoing.count(primaryPort) ? entry.second.outgoing.at(primaryPort) : 0;
+			row["secondaryIncoming"] = entry.second.incoming.count(secondaryPort) ? entry.second.incoming.at(secondaryPort) : 0;
+			row["secondaryOutgoing"] = entry.second.outgoing.count(secondaryPort) ? entry.second.outgoing.at(secondaryPort) : 0;
+			row["tertiaryIncoming"] = entry.second.incoming.count(tertiaryPort) ? entry.second.incoming.at(tertiaryPort) : 0;
+			row["tertiaryOutgoing"] = entry.second.outgoing.count(tertiaryPort) ? entry.second.outgoing.at(tertiaryPort) : 0;
+			peerRows.push_back(row);
+		}
+	}
+	stats["peersByZtAddressAndIP"] = peerRows;
+	nlohmann::json endpointRows = nlohmann::json::array();
+	{
+		Mutex::Lock lock(_peerEndpointStats_m);
+		for (const auto& entry : _peerEndpointStats) {
+			char peerText[16], ipText[64];
+			entry.first.first.toString(peerText);
+			entry.first.second.toIpString(ipText);
+			nlohmann::json row = nlohmann::json::object();
+			row["ztAddress"] = peerText;
+			row["ipAddress"] = ipText;
+			row["remotePort"] = entry.first.second.port();
+			row["lastSeen"] = entry.second.lastSeen;
+			row["incomingLocalPorts"] = portCounts(entry.second.incoming);
+			row["outgoingLocalPorts"] = portCounts(entry.second.outgoing);
+			endpointRows.push_back(row);
+		}
+	}
+	stats["peersByZtAddressAndEndpoint"] = endpointRows;
+	return stats.dump();
 }
 
 ZT_ResultCode Node::processVirtualNetworkFrame(void* tptr,
@@ -1148,10 +1243,23 @@ enum ZT_ResultCode ZT_Node_processWirePacket(ZT_Node* node,
 											 unsigned int packetLength,
 											 volatile int64_t* nextBackgroundTaskDeadline)
 {
+	return ZT_Node_processWirePacketWithPort(node, tptr, now, localSocket, remoteIpAddr, packetData,
+													 packetLength, nextBackgroundTaskDeadline, 0);
+}
+
+enum ZT_ResultCode ZT_Node_processWirePacketWithPort(ZT_Node* node,
+													 void* tptr,
+													 int64_t now,
+													 int64_t localSocket,
+													 const struct sockaddr_storage* remoteIpAddr,
+													 const void* packetData,
+													 unsigned int packetLength,
+													 volatile int64_t* nextBackgroundTaskDeadline,
+													 unsigned int localPort)
+{
 	try {
-		// C API variant does not expose sourcePeerZtAddr/localPort; pass nullptr/0 intentionally.
 		return reinterpret_cast<ZeroTier::Node*>(node)->processWirePacket(
-			tptr, now, localSocket, remoteIpAddr, packetData, packetLength, nextBackgroundTaskDeadline, nullptr, 0);
+			tptr, now, localSocket, remoteIpAddr, packetData, packetLength, nextBackgroundTaskDeadline, nullptr, localPort);
 	}
 	catch (std::bad_alloc& exc) {
 		return ZT_RESULT_FATAL_ERROR_OUT_OF_MEMORY;

@@ -149,8 +149,32 @@ public class Node {
         byte[] packetData,
         long[] nextBackgroundTaskDeadline) {
         return processWirePacket(
-            nodeId, now, localSocket, remoteAddress, packetData,
+            nodeId, now, localSocket, 0, remoteAddress, packetData,
             nextBackgroundTaskDeadline);
+    }
+
+    public ResultCode processWirePacketWithLocalPort(
+            long now,
+            long localSocket,
+            int localPort,
+            InetSocketAddress remoteAddress,
+            byte[] packetData,
+            long[] nextBackgroundTaskDeadline) {
+        return processWirePacket(
+            nodeId, now, localSocket, localPort, remoteAddress, packetData,
+            nextBackgroundTaskDeadline);
+    }
+
+    public void recordSentPacket(
+            long now,
+            InetSocketAddress remoteAddress,
+            int localPort,
+            byte[] packetData) {
+        recordSentPacket(nodeId, now, remoteAddress, localPort, packetData);
+    }
+
+    public String statsJson(int primaryPort) {
+        return statsJson(nodeId, primaryPort);
     }
 
     /**
@@ -416,9 +440,19 @@ public class Node {
         long nodeId,
         long now,
         long localSocket,
+        int localPort,
         InetSocketAddress remoteAddress,
         byte[] packetData,
         long[] nextBackgroundTaskDeadline);
+
+    private native void recordSentPacket(
+        long nodeId,
+        long now,
+        InetSocketAddress remoteAddress,
+        int localPort,
+        byte[] packetData);
+
+    private native String statsJson(long nodeId, int primaryPort);
 
     private native ResultCode processBackgroundTasks(
         long nodeId,

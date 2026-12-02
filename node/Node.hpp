@@ -92,6 +92,9 @@ class Node : public NetworkController::Sender {
 	ZT_PeerList* peers() const;
 	ZT_VirtualNetworkConfig* networkConfig(uint64_t nwid) const;
 	ZT_VirtualNetworkList* networks() const;
+	void recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming);
+	std::string statsJson(unsigned int primaryPort, unsigned int secondaryPort, unsigned int tertiaryPort,
+					   const std::vector<unsigned int>& actualBoundPorts) const;
 	void freeQueryResult(void* qr);
 	int addLocalInterfaceAddress(const struct sockaddr_storage* addr);
 	void clearLocalInterfaceAddresses();
@@ -389,6 +392,16 @@ class Node : public NetworkController::Sender {
 	std::map<std::pair<uint64_t, std::pair<Address, InetAddress> >, OverlayPairObservation> _overlayPairStats;
 	Mutex _overlayPairStats_m;
 	uint64_t _overlayLastPrune;
+	struct PeerPortStats {
+		std::map<unsigned int, uint64_t> incoming;
+		std::map<unsigned int, uint64_t> outgoing;
+		uint64_t lastSeen;
+		PeerPortStats() : lastSeen(0) {}
+	};
+	std::map<std::pair<Address, InetAddress>, PeerPortStats> _peerPortStats;
+	mutable Mutex _peerPortStats_m;
+	std::map<std::pair<Address, InetAddress>, PeerPortStats> _peerEndpointStats;
+	mutable Mutex _peerEndpointStats_m;
 
 	Mutex _backgroundTasksLock;
 

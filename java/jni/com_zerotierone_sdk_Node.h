@@ -42,10 +42,16 @@ JNIEXPORT jobject JNICALL Java_com_zerotier_sdk_Node_processVirtualNetworkFrame
 /*
  * Class:     com_zerotier_sdk_Node
  * Method:    processWirePacket
- * Signature: (JJJLjava/net/InetSockAddress;[B[J)Lcom/zerotier/sdk/ResultCode;
+ * Signature: (JJJILjava/net/InetSockAddress;[B[J)Lcom/zerotier/sdk/ResultCode;
  */
 JNIEXPORT jobject JNICALL Java_com_zerotier_sdk_Node_processWirePacket
-  (JNIEnv *, jobject, jlong, jlong, jlong, jobject, jbyteArray, jlongArray);
+  (JNIEnv *, jobject, jlong, jlong, jlong, jint, jobject, jbyteArray, jlongArray);
+
+JNIEXPORT void JNICALL Java_com_zerotier_sdk_Node_recordSentPacket
+  (JNIEnv *, jobject, jlong, jlong, jobject, jint, jbyteArray);
+
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_statsJson
+  (JNIEnv *, jobject, jlong, jint);
 
 /*
  * Class:     com_zerotier_sdk_Node
