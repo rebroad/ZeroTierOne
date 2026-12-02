@@ -31,7 +31,11 @@
 #include "ZT_jniutils.h"
 
 #include <ZeroTierOne.h>
+#include "Node.hpp"
 #include "Mutex.hpp"
+#include "WorldJson.hpp"
+
+#include <nlohmann/json.hpp>
 
 #include <map>
 #include <string>
@@ -1412,6 +1416,23 @@ JNIEXPORT jobjectArray JNICALL Java_com_zerotier_sdk_Node_peers(
     peerList = NULL;
 
     return peerArrayObj;
+}
+
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_moonsJson(
+    JNIEnv *env, jobject obj, jlong id)
+{
+    ZT_Node *node = findNode((int64_t)id);
+    if (node == NULL) {
+        return env->NewStringUTF("[]");
+    }
+
+    auto *sdkNode = reinterpret_cast<ZeroTier::Node *>(node);
+    nlohmann::json moons = nlohmann::json::array();
+    for (const ZeroTier::World& moon : sdkNode->moons()) {
+        moons.push_back(ZeroTier::worldToJson(moon));
+    }
+    const std::string serialized = moons.dump();
+    return env->NewStringUTF(serialized.c_str());
 }
 
 /*

@@ -36,6 +36,7 @@
 #include "../node/Peer.hpp"
 #include "../node/Utils.hpp"
 #include "../node/World.hpp"
+#include "../node/WorldJson.hpp"
 #include "../osdep/Binder.hpp"
 #include "../osdep/BlockingQueue.hpp"
 #include "../osdep/ManagedRoute.hpp"
@@ -737,24 +738,7 @@ static void _peerToJson(nlohmann::json& pj, const ZT_Peer* peer, SharedPtr<Bond>
 
 static void _moonToJson(nlohmann::json& mj, const World& world)
 {
-	char tmp[4096];
-	OSUtils::ztsnprintf(tmp, sizeof(tmp), "%.16llx", static_cast<unsigned long long>(world.id()));
-	mj["id"] = tmp;
-	mj["timestamp"] = world.timestamp();
-	mj["signature"] = Utils::hex(world.signature().data, ZT_ECC_SIGNATURE_LEN, tmp);
-	mj["updatesMustBeSignedBy"] = Utils::hex(world.updatesMustBeSignedBy().data, ZT_ECC_PUBLIC_KEY_SET_LEN, tmp);
-	nlohmann::json ra = nlohmann::json::array();
-	for (std::vector<World::Root>::const_iterator r(world.roots().begin()); r != world.roots().end(); ++r) {
-		nlohmann::json rj;
-		rj["identity"] = r->identity.toString(false, tmp);
-		nlohmann::json eps = nlohmann::json::array();
-		for (std::vector<InetAddress>::const_iterator a(r->stableEndpoints.begin()); a != r->stableEndpoints.end(); ++a)
-			eps.push_back(a->toString(tmp));
-		rj["stableEndpoints"] = eps;
-		ra.push_back(rj);
-	}
-	mj["roots"] = ra;
-	mj["waiting"] = false;
+	mj = worldToJson(world);
 }
 
 class OneServiceImpl;

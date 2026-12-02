@@ -129,6 +129,14 @@ JNIEXPORT jobjectArray JNICALL Java_com_zerotier_sdk_Node_peers
 
 /*
  * Class:     com_zerotier_sdk_Node
+ * Method:    moonsJson
+ * Signature: (J)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_moonsJson
+  (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     com_zerotier_sdk_Node
  * Method:    networkConfigs
  * Signature: (J)[Lcom/zerotier/sdk/VirtualNetworkConfig;
  */

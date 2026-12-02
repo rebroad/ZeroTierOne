@@ -348,6 +348,10 @@ public class Node {
         return peers(nodeId);
     }
 
+    public String moonsJson() {
+        return moonsJson(nodeId);
+    }
+
     /**
      * Get the status of a virtual network
      *
@@ -451,6 +455,8 @@ public class Node {
     private native Version version();
 
     private native Peer[] peers(long nodeId);
+
+    private native String moonsJson(long nodeId);
 
     private native VirtualNetworkConfig[] networkConfigs(long nodeId);
 }
