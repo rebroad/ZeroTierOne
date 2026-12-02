@@ -1029,6 +1029,7 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 			   rr.portUsageCol.c_str());
 	}
 }
+#ifdef __WINDOWS__
 static int cli(int argc, _TCHAR* argv[])
 #else
 static int cli(int argc, char** argv)
