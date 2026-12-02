@@ -214,7 +214,21 @@ jobject newPeerPhysicalPath(JNIEnv *env, const ZT_PeerPhysicalPath &ppp)
             (jobject)addressObject,
             (jlong)ppp.lastSend,
             (jlong)ppp.lastReceive,
-            (jboolean)ppp.preferred); // ANDROID-56: cast to correct size
+            (jboolean)ppp.preferred,
+            (jlong)ppp.trustedPathId,
+            (jfloat)ppp.latencyMean,
+            (jfloat)ppp.latencyVariance,
+            (jfloat)ppp.packetLossRatio,
+            (jfloat)ppp.packetErrorRatio,
+            (jfloat)ppp.relativeQuality,
+            (jint)ppp.assignedFlowCount,
+            env->NewStringUTF(ppp.ifname),
+            (jlong)ppp.localSocket,
+            (jint)ppp.localPort,
+            (jboolean)(ppp.expired != 0),
+            (jboolean)(ppp.bonded != 0),
+            (jboolean)(ppp.eligible != 0),
+            (jint)ppp.linkSpeed);
     if(env->ExceptionCheck() || pppObject == NULL)
     {
         LOGE("Error creating PPP object");
@@ -246,6 +260,10 @@ jobject newPeer(JNIEnv *env, const ZT_Peer &peer)
             (jint)peer.versionRev,
             (jint)peer.latency,
             (jobject)peerRoleObj,
+            (jboolean)peer.isBonded,
+            (jint)peer.bondingPolicy,
+            (jint)peer.numAliveLinks,
+            (jint)peer.numTotalLinks,
             (jobjectArray)arrayObject);
     if(env->ExceptionCheck() || peerObject == NULL)
     {

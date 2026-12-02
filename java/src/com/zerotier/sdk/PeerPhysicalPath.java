@@ -44,7 +44,43 @@ public class PeerPhysicalPath {
 
     private final boolean preferred;
 
+    private final long trustedPathId;
+
+    private final float latencyMean;
+
+    private final float latencyVariance;
+
+    private final float packetLossRatio;
+
+    private final float packetErrorRatio;
+
+    private final float relativeQuality;
+
+    private final int assignedFlowCount;
+
+    private final String interfaceName;
+
+    private final long localSocket;
+
+    private final int localPort;
+
+    private final boolean expired;
+
+    private final boolean bonded;
+
+    private final boolean eligible;
+
+    private final int linkSpeed;
+
     public PeerPhysicalPath(InetSocketAddress address, long lastSend, long lastReceive, boolean preferred) {
+        this(address, lastSend, lastReceive, preferred, 0, 0, 0, 0, 0, 0, 0, "", 0, 0, false, false, false, 0);
+    }
+
+    public PeerPhysicalPath(InetSocketAddress address, long lastSend, long lastReceive, boolean preferred,
+                           long trustedPathId, float latencyMean, float latencyVariance,
+                           float packetLossRatio, float packetErrorRatio, float relativeQuality,
+                           int assignedFlowCount, String interfaceName, long localSocket, int localPort,
+                           boolean expired, boolean bonded, boolean eligible, int linkSpeed) {
         this.address = address;
         if (lastSend < 0) {
             throw new RuntimeException("lastSend < 0: " + lastSend);
@@ -55,6 +91,20 @@ public class PeerPhysicalPath {
         }
         this.lastReceive = lastReceive;
         this.preferred = preferred;
+        this.trustedPathId = trustedPathId;
+        this.latencyMean = latencyMean;
+        this.latencyVariance = latencyVariance;
+        this.packetLossRatio = packetLossRatio;
+        this.packetErrorRatio = packetErrorRatio;
+        this.relativeQuality = relativeQuality;
+        this.assignedFlowCount = assignedFlowCount;
+        this.interfaceName = interfaceName;
+        this.localSocket = localSocket;
+        this.localPort = localPort;
+        this.expired = expired;
+        this.bonded = bonded;
+        this.eligible = eligible;
+        this.linkSpeed = linkSpeed;
     }
 
     @Override
@@ -89,4 +139,19 @@ public class PeerPhysicalPath {
     public boolean isPreferred() {
         return preferred;
     }
+
+    public long getTrustedPathId() { return trustedPathId; }
+    public float getLatencyMean() { return latencyMean; }
+    public float getLatencyVariance() { return latencyVariance; }
+    public float getPacketLossRatio() { return packetLossRatio; }
+    public float getPacketErrorRatio() { return packetErrorRatio; }
+    public float getRelativeQuality() { return relativeQuality; }
+    public int getAssignedFlowCount() { return assignedFlowCount; }
+    public String getInterfaceName() { return interfaceName; }
+    public long getLocalSocket() { return localSocket; }
+    public int getLocalPort() { return localPort; }
+    public boolean isExpired() { return expired; }
+    public boolean isBonded() { return bonded; }
+    public boolean isEligible() { return eligible; }
+    public int getLinkSpeed() { return linkSpeed; }
 }

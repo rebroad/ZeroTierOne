@@ -50,15 +50,32 @@ public class Peer {
 
     private final PeerRole role;
 
+    private final boolean isBonded;
+
+    private final int bondingPolicy;
+
+    private final int numAliveLinks;
+
+    private final int numTotalLinks;
+
     private final PeerPhysicalPath[] paths;
 
     public Peer(long address, int versionMajor, int versionMinor, int versionRev, int latency, PeerRole role, PeerPhysicalPath[] paths) {
+        this(address, versionMajor, versionMinor, versionRev, latency, role, false, 0, 0, 0, paths);
+    }
+
+    public Peer(long address, int versionMajor, int versionMinor, int versionRev, int latency, PeerRole role,
+                boolean isBonded, int bondingPolicy, int numAliveLinks, int numTotalLinks, PeerPhysicalPath[] paths) {
         this.address = address;
         this.versionMajor = versionMajor;
         this.versionMinor = versionMinor;
         this.versionRev = versionRev;
         this.latency = latency;
         this.role = role;
+        this.isBonded = isBonded;
+        this.bondingPolicy = bondingPolicy;
+        this.numAliveLinks = numAliveLinks;
+        this.numTotalLinks = numTotalLinks;
         this.paths = paths;
     }
 
@@ -114,5 +131,21 @@ public class Peer {
      */
     public PeerPhysicalPath[] getPaths() {
         return paths;
+    }
+
+    public boolean isBonded() {
+        return isBonded;
+    }
+
+    public int getBondingPolicy() {
+        return bondingPolicy;
+    }
+
+    public int getNumAliveLinks() {
+        return numAliveLinks;
+    }
+
+    public int getNumTotalLinks() {
+        return numTotalLinks;
     }
 }
