@@ -42,6 +42,7 @@
 #include <cassert>
 #include <cstring>
 #include <cinttypes> // for PRId64
+#include <cstdlib>
 
 #define LOG_TAG "Node"
 
@@ -1433,6 +1434,44 @@ JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_moonsJson(
     }
     const std::string serialized = moons.dump();
     return env->NewStringUTF(serialized.c_str());
+}
+
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_overlayLookupJson(
+    JNIEnv *env, jobject obj, jlong id, jstring queryType, jstring value)
+{
+    ZT_Node *node = findNode((int64_t)id);
+    if (node == NULL || queryType == NULL || value == NULL) {
+        return env->NewStringUTF("{\"results\":[]}");
+    }
+
+    const char *typeChars = env->GetStringUTFChars(queryType, NULL);
+    const char *valueChars = env->GetStringUTFChars(value, NULL);
+    if (typeChars == NULL || valueChars == NULL) {
+        if (typeChars != NULL) env->ReleaseStringUTFChars(queryType, typeChars);
+        if (valueChars != NULL) env->ReleaseStringUTFChars(value, valueChars);
+        return env->NewStringUTF("{\"results\":[]}");
+    }
+
+    std::string result;
+    auto *sdkNode = reinterpret_cast<ZeroTier::Node *>(node);
+    if (std::strcmp(typeChars, "zt") == 0) {
+        char *end = NULL;
+        const unsigned long long parsed = std::strtoull(valueChars, &end, 16);
+        if (end != valueChars && *end == '\0' && parsed != 0) {
+            result = sdkNode->overlayLookupJson(true, ZeroTier::Address((uint64_t)parsed), ZeroTier::InetAddress());
+        }
+    }
+    else if (std::strcmp(typeChars, "ip") == 0) {
+        const ZeroTier::InetAddress address(valueChars);
+        if (address.isV4() || address.isV6()) {
+            result = sdkNode->overlayLookupJson(false, ZeroTier::Address(), address.ipOnly());
+        }
+    }
+
+    env->ReleaseStringUTFChars(queryType, typeChars);
+    env->ReleaseStringUTFChars(value, valueChars);
+    if (result.empty()) result = "{\"results\":[]}";
+    return env->NewStringUTF(result.c_str());
 }
 
 /*

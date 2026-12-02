@@ -352,6 +352,10 @@ public class Node {
         return moonsJson(nodeId);
     }
 
+    public String overlayLookupJson(String queryType, String value) {
+        return overlayLookupJson(nodeId, queryType, value);
+    }
+
     /**
      * Get the status of a virtual network
      *
@@ -457,6 +461,8 @@ public class Node {
     private native Peer[] peers(long nodeId);
 
     private native String moonsJson(long nodeId);
+
+    private native String overlayLookupJson(long nodeId, String queryType, String value);
 
     private native VirtualNetworkConfig[] networkConfigs(long nodeId);
 }

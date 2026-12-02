@@ -137,6 +137,14 @@ JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_moonsJson
 
 /*
  * Class:     com_zerotier_sdk_Node
+ * Method:    overlayLookupJson
+ * Signature: (JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_overlayLookupJson
+  (JNIEnv *, jobject, jlong, jstring, jstring);
+
+/*
+ * Class:     com_zerotier_sdk_Node
  * Method:    networkConfigs
  * Signature: (J)[Lcom/zerotier/sdk/VirtualNetworkConfig;
  */

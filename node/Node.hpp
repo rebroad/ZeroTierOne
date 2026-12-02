@@ -24,6 +24,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <map>
+#include <set>
+#include <string>
 #include <vector>
 
 // Bit mask for "expecting reply" hash
@@ -122,6 +125,7 @@ class Node : public NetworkController::Sender {
 						 const void* data,
 						 unsigned int len)
 	{
+		observeOverlayAddressPairs(nwid, source, dest, etherType, data, len);
 		_cb.virtualNetworkFrameFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, nwid, nuptr, source.toInt(),
 										dest.toInt(), etherType, vlanId, data, len);
 	}
@@ -209,6 +213,8 @@ class Node : public NetworkController::Sender {
 
 	World planet() const;
 	std::vector<World> moons() const;
+	void observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, const void* data, unsigned int len);
+	std::string overlayLookupJson(bool queryByZtAddress, const Address& queryZtAddress, const InetAddress& queryIpAddress) const;
 
 	inline const Identity& identity() const
 	{ return _RR.identity; }
@@ -376,6 +382,13 @@ class Node : public NetworkController::Sender {
 
 	std::vector<InetAddress> _directPaths;
 	Mutex _directPaths_m;
+	struct OverlayPairObservation {
+		uint64_t lastSeen;
+		OverlayPairObservation() : lastSeen(0) {}
+	};
+	std::map<std::pair<uint64_t, std::pair<Address, InetAddress> >, OverlayPairObservation> _overlayPairStats;
+	Mutex _overlayPairStats_m;
+	uint64_t _overlayLastPrune;
 
 	Mutex _backgroundTasksLock;
 

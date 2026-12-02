@@ -26,6 +26,7 @@
 #include "Switch.hpp"
 #include "Topology.hpp"
 #include "Trace.hpp"
+#include "../ext/nlohmann/json.hpp"
 
 #include <stdarg.h>
 #include <stdint.h>
@@ -53,6 +54,7 @@ Node::Node(void* uptr,
 	, RR(&_RR)
 	, _uPtr(uptr)
 	, _networks(8)
+	, _overlayLastPrune(0)
 	, _now(now)
 	, _lastPingCheck(0)
 	, _lastGratuitousPingCheck(0)
@@ -272,6 +274,7 @@ ZT_ResultCode Node::processVirtualNetworkFrame(void* tptr,
 											   volatile int64_t* nextBackgroundTaskDeadline)
 {
 	_now = now;
+	observeOverlayAddressPairs(nwid, MAC(sourceMac), MAC(destMac), etherType, frameData, frameLength);
 	SharedPtr<Network> nw(this->network(nwid));
 	if (nw) {
 		RR->sw->onLocalEthernet(tptr, nw, MAC(sourceMac), MAC(destMac), etherType, vlanId, frameData, frameLength);
@@ -280,6 +283,102 @@ ZT_ResultCode Node::processVirtualNetworkFrame(void* tptr,
 	else {
 		return ZT_RESULT_ERROR_NETWORK_NOT_FOUND;
 	}
+}
+
+void Node::observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, const void* data, unsigned int len)
+{
+	if (! data)
+		return;
+	auto validZtMac = [nwid](const MAC& mac) {
+		return mac && ! mac.isBroadcast() && ! mac.isMulticast() && mac.isLocallyAdministered() && mac[0] == MAC::firstOctetForNetwork(nwid);
+	};
+	Address srcZt = validZtMac(from) ? from.toAddress(nwid) : Address();
+	Address dstZt = validZtMac(to) ? to.toAddress(nwid) : Address();
+	InetAddress srcIp, dstIp;
+	if (etherType == 0x0800 && len >= 20) {
+		srcIp.set(static_cast<const uint8_t*>(data) + 12, 4, 0);
+		dstIp.set(static_cast<const uint8_t*>(data) + 16, 4, 0);
+	}
+	else if (etherType == 0x86dd && len >= 40) {
+		srcIp.set(static_cast<const uint8_t*>(data) + 8, 16, 0);
+		dstIp.set(static_cast<const uint8_t*>(data) + 24, 16, 0);
+	}
+	else if (etherType == 0x0806 && len >= 28) {
+		const uint8_t* arp = static_cast<const uint8_t*>(data);
+		const unsigned int hardwareType = (static_cast<unsigned int>(arp[0]) << 8) | arp[1];
+		const unsigned int protocolType = (static_cast<unsigned int>(arp[2]) << 8) | arp[3];
+		if (hardwareType == 1 && protocolType == 0x0800 && arp[4] == 6 && arp[5] == 4) {
+			const MAC sender(arp + 8, 6);
+			const MAC target(arp + 18, 6);
+			srcZt = validZtMac(sender) ? sender.toAddress(nwid) : Address();
+			dstZt = validZtMac(target) ? target.toAddress(nwid) : Address();
+			srcIp.set(arp + 14, 4, 0);
+			dstIp.set(arp + 24, 4, 0);
+		}
+	}
+
+	const uint64_t now = _now > 0 ? static_cast<uint64_t>(_now) : 0;
+	Mutex::Lock lock(_overlayPairStats_m);
+	auto record = [&](const Address& zt, const InetAddress& ip) {
+		if (! zt || (! ip.isV4() && ! ip.isV6()))
+			return;
+		const auto key = std::make_pair(nwid, std::make_pair(zt, ip.ipOnly()));
+		auto entry = _overlayPairStats.find(key);
+		if (entry == _overlayPairStats.end()) {
+			if (_overlayPairStats.size() >= 65536) {
+				if (now > _overlayLastPrune && now - _overlayLastPrune >= 60000ULL) {
+					_overlayLastPrune = now;
+					for (auto stale = _overlayPairStats.begin(); stale != _overlayPairStats.end();) {
+						if (stale->second.lastSeen > 0 && now > stale->second.lastSeen && now - stale->second.lastSeen >= 48ULL * 60ULL * 60ULL * 1000ULL)
+							stale = _overlayPairStats.erase(stale);
+						else
+							++stale;
+					}
+				}
+				if (_overlayPairStats.size() >= 65536)
+					return;
+			}
+			entry = _overlayPairStats.insert(std::make_pair(key, OverlayPairObservation())).first;
+		}
+		entry->second.lastSeen = now;
+	};
+	record(srcZt, srcIp);
+	if (srcZt != dstZt || srcIp.ipOnly() != dstIp.ipOnly())
+		record(dstZt, dstIp);
+}
+
+std::string Node::overlayLookupJson(bool queryByZtAddress, const Address& queryZtAddress, const InetAddress& queryIpAddress) const
+{
+	std::map<std::pair<uint64_t, Address>, std::set<InetAddress> > grouped;
+	{
+		Mutex::Lock lock(_overlayPairStats_m);
+		for (const auto& entry : _overlayPairStats) {
+			const Address& zt = entry.first.second.first;
+			const InetAddress& ip = entry.first.second.second;
+			if ((queryByZtAddress && zt != queryZtAddress) || (! queryByZtAddress && ip != queryIpAddress.ipOnly()))
+				continue;
+			grouped[std::make_pair(entry.first.first, zt)].insert(ip);
+		}
+	}
+
+	nlohmann::json results = nlohmann::json::array();
+	for (const auto& group : grouped) {
+		char networkId[32], ztAddress[16], ipAddress[64];
+		snprintf(networkId, sizeof(networkId), "%016llx", static_cast<unsigned long long>(group.first.first));
+		group.first.second.toString(ztAddress);
+		nlohmann::json row = nlohmann::json::object();
+		row["networkId"] = networkId;
+		row["ztAddress"] = ztAddress;
+		row["ips"] = nlohmann::json::array();
+		for (const InetAddress& ip : group.second) {
+			ip.toIpString(ipAddress);
+			row["ips"].push_back(ipAddress);
+		}
+		results.push_back(row);
+	}
+	nlohmann::json out = nlohmann::json::object();
+	out["results"] = results;
+	return out.dump(2);
 }
 
 void Node::initMultithreading(unsigned int concurrency, bool cpuPinningEnabled)
