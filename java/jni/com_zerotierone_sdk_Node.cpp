@@ -1157,7 +1157,7 @@ JNIEXPORT void JNICALL Java_com_zerotier_sdk_Node_recordSentPacket(
         const ZeroTier::Packet packet(packetData.data(), (unsigned int)packetLength);
         reinterpret_cast<ZeroTier::Node*>(node)->recordPeerPort(
             (int64_t)in_now, packet.destination(), ZeroTier::InetAddress(&remoteAddress),
-            (unsigned int)in_localPort, false);
+            (unsigned int)in_localPort, false, (unsigned int)packetLength);
     }
     catch (...) {
     }

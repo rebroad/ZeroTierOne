@@ -3028,9 +3028,6 @@ class OneServiceImpl : public OneService {
 	// Checks if a managed IP or route target is allowed
 	bool checkIfManagedIsAllowed(const NetworkState& n, const InetAddress& target)
 	{
-		if (! n.allowManaged())
-			return false;
-
 		if (! n.allowManagedWhitelist().empty()) {
 			bool allowed = false;
 			for (InetAddress addr : n.allowManagedWhitelist()) {
@@ -3042,20 +3039,7 @@ class OneServiceImpl : public OneService {
 			if (! allowed)
 				return false;
 		}
-
-		if (target.isDefaultRoute())
-			return n.allowDefault();
-		switch (target.ipScope()) {
-			case InetAddress::IP_SCOPE_NONE:
-			case InetAddress::IP_SCOPE_MULTICAST:
-			case InetAddress::IP_SCOPE_LOOPBACK:
-			case InetAddress::IP_SCOPE_LINK_LOCAL:
-				return false;
-			case InetAddress::IP_SCOPE_GLOBAL:
-				return n.allowGlobal();
-			default:
-				return true;
-		}
+		return Node::isManagedAddressAllowed(target, n.allowManaged(), n.allowGlobal(), n.allowDefault());
 	}
 
 	// Match only an IP from a vector of IPs -- used in syncManagedStuff()

@@ -552,7 +552,483 @@ static bool cliSaveAuthToken(const std::string& authToken)
 }
 #endif
 
-#ifdef __WINDOWS__
+static std::string cliStatsFormatBytesCompact(uint64_t bytes)
+{
+	char buf[32];
+	if (bytes >= (1024ULL * 1024ULL * 1024ULL)) {
+		double v = bytes / (1024.0 * 1024.0 * 1024.0);
+		snprintf(buf, sizeof(buf), (v >= 10.0) ? "%.0fg" : "%.1fg", v);
+	}
+	else if (bytes >= (1024ULL * 1024ULL)) {
+		double v = bytes / (1024.0 * 1024.0);
+		snprintf(buf, sizeof(buf), (v >= 10.0) ? "%.0fm" : "%.1fm", v);
+	}
+	else if (bytes >= 1024ULL) {
+		double v = bytes / 1024.0;
+		snprintf(buf, sizeof(buf), (v >= 10.0) ? "%.0fk" : "%.1fk", v);
+	}
+	else {
+		snprintf(buf, sizeof(buf), "%llu", (unsigned long long)bytes);
+	}
+	return std::string(buf);
+}
+
+static std::string cliStatsFormatAge(uint64_t lastSeenMs)
+{
+	if (lastSeenMs == 0)
+		return "never";
+	uint64_t now = OSUtils::now();
+	if (now <= lastSeenMs)
+		return "0s";
+	uint64_t secondsAgo = (now - lastSeenMs) / 1000;
+	const uint64_t minutesAgo = secondsAgo / 60;
+	const uint64_t hoursAgo = secondsAgo / 3600;
+	char buf[32];
+	if (secondsAgo < 60) {
+		snprintf(buf, sizeof(buf), "%lus", (unsigned long)secondsAgo);
+	}
+	else if (secondsAgo < (20ULL * 60ULL)) {
+		snprintf(buf, sizeof(buf), "%lum%lus", (unsigned long)(secondsAgo / 60), (unsigned long)(secondsAgo % 60));
+	}
+	else if (secondsAgo < 3600) {
+		snprintf(buf, sizeof(buf), "%lum", (unsigned long)minutesAgo);
+	}
+	else if (secondsAgo < (12ULL * 3600ULL)) {
+		snprintf(buf, sizeof(buf), "%luh%lum", (unsigned long)hoursAgo, (unsigned long)((secondsAgo % 3600) / 60));
+	}
+	else if (secondsAgo < 86400) {
+		snprintf(buf, sizeof(buf), "%luh", (unsigned long)hoursAgo);
+	}
+	else {
+		snprintf(buf, sizeof(buf), "%lud%luh", (unsigned long)(secondsAgo / 86400), (unsigned long)((secondsAgo % 86400) / 3600));
+	}
+	return std::string(buf);
+}
+
+static void cliStatsPrintDiagnostics(const nlohmann::json& j)
+{
+	if (! j.contains("diagnostics")) {
+		return;
+	}
+	const auto& diag = j["diagnostics"];
+	printf("Lookup Table Diagnostics:" ZT_EOL_S);
+	printf("  Lookup Table Entries:  %u (ZT+IP combinations)" ZT_EOL_S, (unsigned int)diag.value("peerStatsTableSize", 0));
+	printf("    Unique ZT Addresses: %u" ZT_EOL_S, (unsigned int)diag.value("uniqueZTAddresses", 0));
+	printf("    Unique IP Addresses: %u" ZT_EOL_S, (unsigned int)diag.value("uniqueIPAddresses", 0));
+
+	std::string allPeersStr;
+	if (diag.contains("allPeersCount")) {
+		if (diag["allPeersCount"].is_string()) {
+			allPeersStr = diag["allPeersCount"].get<std::string>();
+		}
+		else {
+			allPeersStr = std::to_string((unsigned int)diag["allPeersCount"]);
+		}
+	}
+	else {
+		allPeersStr = "unknown";
+	}
+	printf("  AllPeers (topology):   %s" ZT_EOL_S, allPeersStr.c_str());
+	printf("  Port Tracking Entries: %u incoming, %u outgoing" ZT_EOL_S, (unsigned int)diag.value("seenIncomingPeerPortsSize", 0), (unsigned int)diag.value("seenOutgoingPeerPortsSize", 0));
+}
+
+static void cliStatsPrintPortConfiguration(const nlohmann::json& j)
+{
+	if (! j.contains("portConfiguration")) {
+		return;
+	}
+	const auto& portConfig = j["portConfiguration"];
+	const uint32_t primaryPort = portConfig["primaryPort"];
+	const uint32_t secondaryPort = portConfig["secondaryPort"];
+	const uint32_t tertiaryPort = portConfig["tertiaryPort"];
+	const bool allowSecondaryPort = portConfig["allowSecondaryPort"];
+
+	std::string secondaryField = "off";
+	if (allowSecondaryPort && secondaryPort > 0) {
+		secondaryField = std::to_string(secondaryPort);
+	}
+	else if (allowSecondaryPort) {
+		secondaryField = "dyn";
+	}
+
+	std::string boundField = "-";
+	if (portConfig.contains("actualBoundPorts") && portConfig["actualBoundPorts"].is_array()) {
+		const auto& actualPorts = portConfig["actualBoundPorts"];
+		std::string bf;
+		for (const auto& port : actualPorts) {
+			if (! bf.empty()) {
+				bf += ",";
+			}
+			bf += std::to_string((unsigned int)port);
+		}
+		if (! bf.empty()) {
+			boundField = bf;
+		}
+	}
+	printf("Port Config: %u,%s,%u (bound=%s)" ZT_EOL_S, primaryPort, secondaryField.c_str(), tertiaryPort, boundField.c_str());
+}
+
+static void cliStatsPrintNetworkUsage(const nlohmann::json& j)
+{
+	if (! j.contains("networkUsage") || ! j["networkUsage"].is_object()) {
+		return;
+	}
+	const auto& nu = j["networkUsage"];
+	std::string usageLine;
+	if (nu.contains("perNetwork") && nu["perNetwork"].is_array()) {
+		for (const auto& row : nu["perNetwork"]) {
+			const std::string name = row.value("name", "");
+			const std::string nwid = row.value("nwid", "");
+			const std::string label = ! name.empty() ? name : nwid;
+			const uint64_t in = row.value("incoming", 0ULL);
+			const uint64_t out = row.value("outgoing", 0ULL);
+			if ((in == 0ULL) && (out == 0ULL)) {
+				continue;
+			}
+			if (! usageLine.empty())
+				usageLine += ", ";
+			usageLine += label + "=" + cliStatsFormatBytesCompact(in) + ":" + cliStatsFormatBytesCompact(out);
+		}
+	}
+	if (! usageLine.empty()) {
+		printf("Net Usage:   %s" ZT_EOL_S, usageLine.c_str());
+	}
+}
+
+static void cliStatsPrintPeerTable(const nlohmann::json& j)
+{
+	if (! j.contains("peersByZtAddressAndIP") || ! j["peersByZtAddressAndIP"].is_array()) {
+		return;
+	}
+
+	struct StatsRow {
+		uint64_t pairTotal;
+		std::string ipAddress;
+		std::string ztaddr;
+		std::string peerRole;
+		bool isPrivateIp;
+		std::string countryFlag;
+		std::string rxBytesStr;
+		std::string txBytesStr;
+		std::string lastSeenStr;
+		std::string portUsage;
+	};
+	std::vector<StatsRow> rows;
+	rows.reserve(j["peersByZtAddressAndIP"].size());
+
+	auto isLikelyIpLiteral = [](const std::string& ip) -> bool {
+		if (ip.empty())
+			return false;
+		for (char c : ip) {
+			if (! std::isxdigit((unsigned char)c) && c != '.' && c != ':') {
+				return false;
+			}
+		}
+		return true;
+	};
+	auto isPrivateIpLiteral = [](const std::string& ip) -> bool {
+		InetAddress a(ip.c_str());
+		if (a.isV4()) {
+			char b[64];
+			a.ipOnly().toIpString(b);
+			unsigned int o1 = 0, o2 = 0, o3 = 0, o4 = 0;
+			if (sscanf(b, "%u.%u.%u.%u", &o1, &o2, &o3, &o4) == 4) {
+				if (o1 == 10)
+					return true;
+				if ((o1 == 172) && (o2 >= 16) && (o2 <= 31))
+					return true;
+				if ((o1 == 192) && (o2 == 168))
+					return true;
+				if (o1 == 127)
+					return true;
+				if ((o1 == 169) && (o2 == 254))
+					return true;
+			}
+		}
+		else if (a.isV6()) {
+			char b[64];
+			a.ipOnly().toIpString(b);
+			const std::string s(b);
+			if ((s.size() >= 2) && ((s[0] == 'f') || (s[0] == 'F')) && ((s[1] == 'c') || (s[1] == 'C') || (s[1] == 'd') || (s[1] == 'D')))
+				return true;
+			if ((s.size() >= 4) && (s[0] == 'f' || s[0] == 'F') && (s[1] == 'e' || s[1] == 'E') && (s[2] == '8') && (s[3] == '0'))
+				return true;
+			if (s == "::1")
+				return true;
+		}
+		return false;
+	};
+
+	auto appendUtf8 = [](std::string& out, uint32_t cp) {
+		if (cp <= 0x7F) {
+			out.push_back((char)cp);
+		}
+		else if (cp <= 0x7FF) {
+			out.push_back((char)(0xC0 | ((cp >> 6) & 0x1F)));
+			out.push_back((char)(0x80 | (cp & 0x3F)));
+		}
+		else if (cp <= 0xFFFF) {
+			out.push_back((char)(0xE0 | ((cp >> 12) & 0x0F)));
+			out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+			out.push_back((char)(0x80 | (cp & 0x3F)));
+		}
+		else {
+			out.push_back((char)(0xF0 | ((cp >> 18) & 0x07)));
+			out.push_back((char)(0x80 | ((cp >> 12) & 0x3F)));
+			out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+			out.push_back((char)(0x80 | (cp & 0x3F)));
+		}
+	};
+
+	auto isoToFlag = [&appendUtf8](const std::string& iso) -> std::string {
+		if (iso.size() != 2)
+			return std::string();
+		char a = (char)std::toupper((unsigned char)iso[0]);
+		char b = (char)std::toupper((unsigned char)iso[1]);
+		if (a < 'A' || a > 'Z' || b < 'A' || b > 'Z')
+			return std::string();
+		std::string out;
+		appendUtf8(out, 0x1F1E6 + (uint32_t)(a - 'A'));
+		appendUtf8(out, 0x1F1E6 + (uint32_t)(b - 'A'));
+		return out;
+	};
+
+	GeoIpResolver geo;
+	std::map<std::string, std::string> countryFlagCache;
+	auto lookupCountryFlag = [&](const std::string& ip) -> std::string {
+		std::map<std::string, std::string>::const_iterator cached = countryFlagCache.find(ip);
+		if (cached != countryFlagCache.end()) {
+			return cached->second;
+		}
+
+		std::string flag;
+		if (isLikelyIpLiteral(ip)) {
+			const std::string iso = geo.countryIso(ip);
+			if (! iso.empty()) {
+				flag = isoToFlag(iso);
+			}
+		}
+
+		countryFlagCache[ip] = flag;
+		return flag;
+	};
+
+	auto nextCodepoint = [](const std::string& s, std::size_t& i) -> uint32_t {
+		unsigned char c = (unsigned char)s[i];
+		if (c < 0x80) {
+			++i;
+			return (uint32_t)c;
+		}
+		if ((c & 0xE0) == 0xC0 && i + 1 < s.size()) {
+			uint32_t cp = ((uint32_t)(c & 0x1F) << 6) | (uint32_t)(s[i + 1] & 0x3F);
+			i += 2;
+			return cp;
+		}
+		if ((c & 0xF0) == 0xE0 && i + 2 < s.size()) {
+			uint32_t cp = ((uint32_t)(c & 0x0F) << 12) | ((uint32_t)(s[i + 1] & 0x3F) << 6) | (uint32_t)(s[i + 2] & 0x3F);
+			i += 3;
+			return cp;
+		}
+		if ((c & 0xF8) == 0xF0 && i + 3 < s.size()) {
+			uint32_t cp = ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(s[i + 1] & 0x3F) << 12) | ((uint32_t)(s[i + 2] & 0x3F) << 6) | (uint32_t)(s[i + 3] & 0x3F);
+			i += 4;
+			return cp;
+		}
+		++i;
+		return (uint32_t)c;
+	};
+
+	auto displayWidth = [&](const std::string& s) -> int {
+		int w = 0;
+		static constexpr int ZT_SPIDER_EMOJI_WIDTH = 1;
+		std::vector<uint32_t> cps;
+		for (std::size_t i = 0; i < s.size();) {
+			cps.push_back(nextCodepoint(s, i));
+		}
+		auto isZeroWidth = [](uint32_t cp) -> bool {
+			if ((cp >= 0x0300 && cp <= 0x036F) || (cp >= 0x1AB0 && cp <= 0x1AFF) || (cp >= 0x1DC0 && cp <= 0x1DFF) || (cp >= 0x20D0 && cp <= 0x20FF) || (cp >= 0xFE00 && cp <= 0xFE0F) || cp == 0x200D) {
+				return true;
+			}
+			return false;
+		};
+		for (std::size_t i = 0; i < cps.size(); ++i) {
+			const uint32_t cp = cps[i];
+			if (isZeroWidth(cp)) {
+				continue;
+			}
+			if (cp >= 0x1F1E6 && cp <= 0x1F1FF && i + 1 < cps.size() && cps[i + 1] >= 0x1F1E6 && cps[i + 1] <= 0x1F1FF) {
+				w += 2;
+				++i;
+				continue;
+			}
+			if (cp == 0x1F578) {
+				w += ZT_SPIDER_EMOJI_WIDTH;
+				continue;
+			}
+			if (cp < 0x80) {
+				w += 1;
+			}
+			else if (cp >= 0x1100) {
+				w += 2;
+			}
+			else {
+				w += 1;
+			}
+		}
+		return w;
+	};
+
+	auto padRightDisplay = [&](const std::string& s, int width) -> std::string {
+		const int w = displayWidth(s);
+		if (w >= width)
+			return s;
+		return s + std::string((std::size_t)(width - w), ' ');
+	};
+
+	uint32_t secondaryPort = 0;
+	if (j.contains("portConfiguration")) {
+		const auto& portConfig = j["portConfiguration"];
+		secondaryPort = portConfig.value("secondaryPort", 0U);
+	}
+
+	for (const auto& peerData : j["peersByZtAddressAndIP"]) {
+		std::string ztaddr = peerData.value("ztAddress", "");
+		if (ztaddr == "0000000000") {
+			ztaddr.clear();
+		}
+		const std::string ipAddressRaw = peerData.value("ipAddress", "-");
+		const std::string peerRole = peerData.value("peerRole", "unknown");
+		const std::string countryFlag = lookupCountryFlag(ipAddressRaw);
+
+		const uint64_t pairBytesIncoming = peerData.value("pairBytesIncoming", 0ULL);
+		const uint64_t pairBytesOutgoing = peerData.value("pairBytesOutgoing", 0ULL);
+		const uint64_t displayBytesIncoming = peerData.value("displayBytesIncoming", 0ULL);
+		const uint64_t displayBytesOutgoing = peerData.value("displayBytesOutgoing", 0ULL);
+		const std::string rxSource = peerData.value("rxSource", "?");
+		const std::string txSource = peerData.value("txSource", "?");
+		const uint64_t lastSeen = peerData.value("lastSeen", 0ULL);
+
+		const std::string rxBytesStr = cliStatsFormatBytesCompact(pairBytesIncoming) + "/" + cliStatsFormatBytesCompact(displayBytesIncoming) + rxSource;
+		const std::string txBytesStr = cliStatsFormatBytesCompact(pairBytesOutgoing) + "/" + cliStatsFormatBytesCompact(displayBytesOutgoing) + txSource;
+		const std::string lastSeenStr = cliStatsFormatAge(lastSeen);
+
+		const uint64_t primaryIn = peerData.value("primaryIncoming", 0ULL);
+		const uint64_t primaryOut = peerData.value("primaryOutgoing", 0ULL);
+		const uint64_t secondaryIn = (secondaryPort > 0) ? peerData.value("secondaryIncoming", 0ULL) : 0ULL;
+		const uint64_t secondaryOut = (secondaryPort > 0) ? peerData.value("secondaryOutgoing", 0ULL) : 0ULL;
+		const uint64_t tertiaryIn = peerData.value("tertiaryIncoming", 0ULL);
+		const uint64_t tertiaryOut = peerData.value("tertiaryOutgoing", 0ULL);
+		const uint64_t overlayPacketsIn = peerData.value("overlayPacketsIncoming", 0ULL);
+		const uint64_t overlayPacketsOut = peerData.value("overlayPacketsOutgoing", 0ULL);
+
+		std::string portUsage;
+		if (peerRole == "overlay") {
+			portUsage = cliStatsFormatBytesCompact(overlayPacketsIn) + ":" + cliStatsFormatBytesCompact(overlayPacketsOut);
+		}
+		else {
+			portUsage = cliStatsFormatBytesCompact(primaryIn) + ":" + cliStatsFormatBytesCompact(primaryOut) + ", " + cliStatsFormatBytesCompact(secondaryIn) + ":" + cliStatsFormatBytesCompact(secondaryOut) + ", "
+						+ cliStatsFormatBytesCompact(tertiaryIn) + ":" + cliStatsFormatBytesCompact(tertiaryOut);
+		}
+
+		StatsRow row;
+		row.pairTotal = pairBytesIncoming + pairBytesOutgoing;
+		row.ipAddress = ipAddressRaw;
+		row.ztaddr = ztaddr;
+		row.peerRole = peerRole;
+		row.isPrivateIp = isPrivateIpLiteral(ipAddressRaw);
+		row.countryFlag = countryFlag;
+		row.rxBytesStr = rxBytesStr;
+		row.txBytesStr = txBytesStr;
+		row.lastSeenStr = lastSeenStr;
+		row.portUsage = portUsage;
+		rows.push_back(row);
+	}
+
+	std::sort(rows.begin(), rows.end(), [](const StatsRow& a, const StatsRow& b) { return a.pairTotal > b.pairTotal; });
+
+	auto roleEmoji = [](const std::string& role) -> const char* {
+		if (role == "planet")
+			return "🪐";
+		if (role == "moon")
+			return "🌙";
+		return "";
+	};
+
+	struct RenderedRow {
+		std::string ipCol;
+		std::string ztCol;
+		std::string rxCol;
+		std::string txCol;
+		std::string seenCol;
+		std::string portUsageCol;
+	};
+	std::vector<RenderedRow> renderedRows;
+	renderedRows.reserve(rows.size());
+
+	int ipColWidth = displayWidth("IP Address");
+	int ztColWidth = displayWidth("ZT Address");
+	int rxColWidth = displayWidth("RX Bytes");
+	int txColWidth = displayWidth("TX Bytes");
+	int seenColWidth = displayWidth("Seen");
+
+	for (const auto& row : rows) {
+		const char* icon = roleEmoji(row.peerRole);
+		std::string ipCol = row.ipAddress;
+		if (row.peerRole == "overlay") {
+			ipCol = std::string("🕸️  ") + row.ipAddress;
+		}
+		else if (row.isPrivateIp) {
+			ipCol = std::string("🏠 ") + row.ipAddress;
+		}
+		else if (! row.countryFlag.empty()) {
+			ipCol = row.countryFlag + " " + row.ipAddress;
+		}
+		std::string ztCol = row.ztaddr;
+		if (! row.ztaddr.empty() && icon[0] != '\0') {
+			ztCol = std::string(icon) + row.ztaddr;
+		}
+
+		RenderedRow rr;
+		rr.ipCol = ipCol;
+		rr.ztCol = ztCol;
+		rr.rxCol = row.rxBytesStr;
+		rr.txCol = row.txBytesStr;
+		rr.seenCol = row.lastSeenStr;
+		rr.portUsageCol = row.portUsage;
+		renderedRows.push_back(rr);
+
+		ipColWidth = std::max(ipColWidth, displayWidth(rr.ipCol));
+		ztColWidth = std::max(ztColWidth, displayWidth(rr.ztCol));
+		rxColWidth = std::max(rxColWidth, displayWidth(rr.rxCol));
+		txColWidth = std::max(txColWidth, displayWidth(rr.txCol));
+		seenColWidth = std::max(seenColWidth, displayWidth(rr.seenCol));
+	}
+
+	printf("%s %s %s %s %s %s" ZT_EOL_S,
+		   padRightDisplay("IP Address", ipColWidth).c_str(),
+		   padRightDisplay("ZT Address", ztColWidth).c_str(),
+		   padRightDisplay("RX Bytes", rxColWidth).c_str(),
+		   padRightDisplay("TX Bytes", txColWidth).c_str(),
+		   padRightDisplay("Seen", seenColWidth).c_str(),
+		   "Port Usage");
+	printf("%s %s %s %s %s %s" ZT_EOL_S,
+		   std::string((std::size_t)ipColWidth, '-').c_str(),
+		   std::string((std::size_t)ztColWidth, '-').c_str(),
+		   std::string((std::size_t)rxColWidth, '-').c_str(),
+		   std::string((std::size_t)txColWidth, '-').c_str(),
+		   std::string((std::size_t)seenColWidth, '-').c_str(),
+		   "----------");
+
+	for (const auto& rr : renderedRows) {
+		printf("%s %s %s %s %s %s" ZT_EOL_S,
+			   padRightDisplay(rr.ipCol, ipColWidth).c_str(),
+			   padRightDisplay(rr.ztCol, ztColWidth).c_str(),
+			   padRightDisplay(rr.rxCol, rxColWidth).c_str(),
+			   padRightDisplay(rr.txCol, txColWidth).c_str(),
+			   padRightDisplay(rr.seenCol, seenColWidth).c_str(),
+			   rr.portUsageCol.c_str());
+	}
+}
 static int cli(int argc, _TCHAR* argv[])
 #else
 static int cli(int argc, char** argv)
@@ -763,44 +1239,37 @@ static int cli(int argc, char** argv)
 	}
 	else if (command == "stats") {
 		const unsigned int scode = Http::GET(1024 * 1024 * 16, 60000, (const struct sockaddr*)&addr, "/stats", requestHeaders, responseHeaders, responseBody);
+
 		if (scode != 200) {
-			printf("%u stats %s" ZT_EOL_S, scode, responseBody.c_str());
+			printf("%u %s %s" ZT_EOL_S, scode, command.c_str(), responseBody.c_str());
 			return 1;
 		}
-		if (json) {
-			printf("%s" ZT_EOL_S, cliFixJsonCRs(responseBody).c_str());
-			return 0;
-		}
+
+		nlohmann::json j;
 		try {
-			const nlohmann::json result = OSUtils::jsonParse(responseBody);
-			printf("200 stats - Peer UDP Port Usage" ZT_EOL_S);
-			printf("ZT Address  Remote IP        Country  Incoming ports                 Outgoing ports" ZT_EOL_S);
-			GeoIpResolver geo;
-			for (const auto& row : result["peersByZtAddressAndIP"]) {
-				const std::string ip = OSUtils::jsonString(row["ipAddress"], "");
-				const std::string country = geo.countryIso(ip);
-				printf("%-11s %-16s %-8s %-30s %s" ZT_EOL_S,
-					OSUtils::jsonString(row["ztAddress"], "").c_str(),
-					ip.c_str(), country.empty() ? "-" : country.c_str(),
-					row.value("incomingPorts", nlohmann::json::object()).dump().c_str(),
-					row.value("outgoingPorts", nlohmann::json::object()).dump().c_str());
-			}
-			printf("200 stats - Peer UDP Endpoints" ZT_EOL_S);
-			printf("ZT Address  Remote endpoint                       Incoming local ports       Outgoing local ports" ZT_EOL_S);
-			for (const auto& row : result["peersByZtAddressAndEndpoint"]) {
-				const std::string ip = OSUtils::jsonString(row["ipAddress"], "");
-				const std::string remotePort = std::to_string(row.value("remotePort", 0U));
-				const std::string endpoint = (ip.find(':') == std::string::npos) ? ip + ":" + remotePort : "[" + ip + "]:" + remotePort;
-				printf("%-11s %-38s %-26s %s" ZT_EOL_S,
-					OSUtils::jsonString(row["ztAddress"], "").c_str(), endpoint.c_str(),
-					row.value("incomingLocalPorts", nlohmann::json::object()).dump().c_str(),
-					row.value("outgoingLocalPorts", nlohmann::json::object()).dump().c_str());
-			}
+			j = OSUtils::jsonParse(responseBody);
+		}
+		catch (std::exception& exc) {
+			printf("%u %s invalid JSON response (%s)" ZT_EOL_S, scode, command.c_str(), exc.what());
+			return 1;
 		}
 		catch (...) {
-			printf("200 stats invalid JSON response" ZT_EOL_S);
+			printf("%u %s invalid JSON response (unknown exception)" ZT_EOL_S, scode, command.c_str());
 			return 1;
 		}
+
+		if (json) {
+			printf("%s" ZT_EOL_S, OSUtils::jsonDump(j).c_str());
+			return 0;
+		}
+
+		printf("200 stats - Peer Port Usage Statistics" ZT_EOL_S);
+		cliStatsPrintDiagnostics(j);
+		printf(ZT_EOL_S);
+		cliStatsPrintPortConfiguration(j);
+		cliStatsPrintNetworkUsage(j);
+		printf(ZT_EOL_S);
+		cliStatsPrintPeerTable(j);
 		return 0;
 	}
 	else if (command == "findzt" || command == "findip") {

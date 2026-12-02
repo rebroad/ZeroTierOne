@@ -92,9 +92,10 @@ class Node : public NetworkController::Sender {
 	ZT_PeerList* peers() const;
 	ZT_VirtualNetworkConfig* networkConfig(uint64_t nwid) const;
 	ZT_VirtualNetworkList* networks() const;
-	void recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming);
+	void recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming, unsigned int packetBytes = 0);
 	std::string statsJson(unsigned int primaryPort, unsigned int secondaryPort, unsigned int tertiaryPort,
 					   const std::vector<unsigned int>& actualBoundPorts) const;
+	static bool isManagedAddressAllowed(const InetAddress& target, bool allowManaged, bool allowGlobal, bool allowDefault);
 	void freeQueryResult(void* qr);
 	int addLocalInterfaceAddress(const struct sockaddr_storage* addr);
 	void clearLocalInterfaceAddresses();
@@ -128,7 +129,7 @@ class Node : public NetworkController::Sender {
 						 const void* data,
 						 unsigned int len)
 	{
-		observeOverlayAddressPairs(nwid, source, dest, etherType, data, len);
+		observeOverlayAddressPairs(nwid, source, dest, etherType, data, len, true);
 		_cb.virtualNetworkFrameFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, nwid, nuptr, source.toInt(),
 										dest.toInt(), etherType, vlanId, data, len);
 	}
@@ -216,7 +217,7 @@ class Node : public NetworkController::Sender {
 
 	World planet() const;
 	std::vector<World> moons() const;
-	void observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, const void* data, unsigned int len);
+	void observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, const void* data, unsigned int len, bool incoming);
 	std::string overlayLookupJson(bool queryByZtAddress, const Address& queryZtAddress, const InetAddress& queryIpAddress) const;
 
 	inline const Identity& identity() const
@@ -387,16 +388,30 @@ class Node : public NetworkController::Sender {
 	Mutex _directPaths_m;
 	struct OverlayPairObservation {
 		uint64_t lastSeen;
-		OverlayPairObservation() : lastSeen(0) {}
+		uint64_t bytesIncoming;
+		uint64_t bytesOutgoing;
+		uint64_t packetsIncoming;
+		uint64_t packetsOutgoing;
+		OverlayPairObservation() : lastSeen(0), bytesIncoming(0), bytesOutgoing(0), packetsIncoming(0), packetsOutgoing(0) {}
 	};
 	std::map<std::pair<uint64_t, std::pair<Address, InetAddress> >, OverlayPairObservation> _overlayPairStats;
 	Mutex _overlayPairStats_m;
+	struct OverlayNetworkStats {
+		uint64_t incoming;
+		uint64_t outgoing;
+		OverlayNetworkStats() : incoming(0), outgoing(0) {}
+	};
+	std::map<uint64_t, OverlayNetworkStats> _overlayNetworkStats;
+	OverlayNetworkStats _overlayOtherStats;
+	Mutex _overlayNetworkStats_m;
 	uint64_t _overlayLastPrune;
 	struct PeerPortStats {
 		std::map<unsigned int, uint64_t> incoming;
 		std::map<unsigned int, uint64_t> outgoing;
 		uint64_t lastSeen;
-		PeerPortStats() : lastSeen(0) {}
+		uint64_t bytesIncoming;
+		uint64_t bytesOutgoing;
+		PeerPortStats() : lastSeen(0), bytesIncoming(0), bytesOutgoing(0) {}
 	};
 	std::map<std::pair<Address, InetAddress>, PeerPortStats> _peerPortStats;
 	mutable Mutex _peerPortStats_m;

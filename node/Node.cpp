@@ -27,12 +27,14 @@
 #include "Topology.hpp"
 #include "Trace.hpp"
 #include "../ext/nlohmann/json.hpp"
+#include "../osdep/OSUtils.hpp"
 
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <set>
 
 // FIXME: remove this suppression and actually fix warnings
 #ifdef __GNUC__
@@ -259,13 +261,13 @@ ZT_ResultCode Node::processWirePacket(void* tptr,
 	}	// TODO: add an explicit out flag (e.g. sourcePeerAuthenticated) so callers can distinguish "unknown" from
 		// "known non-zero".
 	if (authenticatedZtAddr && localPort) {
-		recordPeerPort(now, authenticatedZtAddr, InetAddress(remoteIpAddr), localPort, true);
+		recordPeerPort(now, authenticatedZtAddr, InetAddress(remoteIpAddr), localPort, true, packetLength);
 	}
 
 	return ZT_RESULT_OK;
 }
 
-void Node::recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming)
+void Node::recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming, unsigned int packetBytes)
 {
 	if ((! peer) || (! remote) || (! localPort))
 		return;
@@ -285,6 +287,7 @@ void Node::recordPeerPort(int64_t now, const Address& peer, const InetAddress& r
 		}
 		PeerPortStats& entry = (it == stats.end()) ? stats[key] : it->second;
 		++(incoming ? entry.incoming[localPort] : entry.outgoing[localPort]);
+		(incoming ? entry.bytesIncoming : entry.bytesOutgoing) += packetBytes;
 		entry.lastSeen = (uint64_t)now;
 	};
 	{
@@ -297,10 +300,36 @@ void Node::recordPeerPort(int64_t now, const Address& peer, const InetAddress& r
 	}
 }
 
+bool Node::isManagedAddressAllowed(const InetAddress& target, bool allowManaged, bool allowGlobal, bool allowDefault)
+{
+	if (! allowManaged)
+		return false;
+	if (target.isDefaultRoute())
+		return allowDefault;
+	switch (target.ipScope()) {
+		case InetAddress::IP_SCOPE_NONE:
+		case InetAddress::IP_SCOPE_MULTICAST:
+		case InetAddress::IP_SCOPE_LOOPBACK:
+		case InetAddress::IP_SCOPE_LINK_LOCAL:
+			return false;
+		case InetAddress::IP_SCOPE_GLOBAL:
+			return allowGlobal;
+		default:
+			return true;
+	}
+}
+
 std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort, unsigned int tertiaryPort,
 						   const std::vector<unsigned int>& actualBoundPorts) const
 {
 	nlohmann::json stats = nlohmann::json::object();
+	nlohmann::json portConfiguration = nlohmann::json::object();
+	portConfiguration["primaryPort"] = primaryPort;
+	portConfiguration["secondaryPort"] = secondaryPort;
+	portConfiguration["tertiaryPort"] = tertiaryPort;
+	portConfiguration["allowSecondaryPort"] = secondaryPort != 0;
+	portConfiguration["actualBoundPorts"] = actualBoundPorts;
+	stats["portConfiguration"] = portConfiguration;
 	nlohmann::json ports = nlohmann::json::object();
 	ports["primary"] = primaryPort;
 	ports["secondary"] = secondaryPort;
@@ -313,29 +342,217 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 			result[std::to_string(count.first)] = count.second;
 		return result;
 	};
-	nlohmann::json peerRows = nlohmann::json::array();
+	std::map<InetAddress, uint64_t> ipIncomingBytes, ipOutgoingBytes;
+	std::map<Address, uint64_t> ztIncomingBytes, ztOutgoingBytes;
+	auto hasIncomingData = [](const PeerPortStats& stats) {
+		return stats.bytesIncoming != 0 || ! stats.incoming.empty();
+	};
+	auto setDisplayBytes = [](nlohmann::json& row, uint64_t ipIn, uint64_t ipOut, uint64_t ztIn, uint64_t ztOut) {
+		const bool rxFromIp = ipIn >= ztIn;
+		const bool txFromIp = ipOut >= ztOut;
+		row["displayBytesIncoming"] = rxFromIp ? ipIn : ztIn;
+		row["displayBytesOutgoing"] = txFromIp ? ipOut : ztOut;
+		row["rxSource"] = rxFromIp ? "i" : "z";
+		row["txSource"] = txFromIp ? "i" : "z";
+	};
+	auto makePeerRow = [&](const Address& peer, const InetAddress& ip, const char* role,
+					   uint64_t pairIn, uint64_t pairOut, uint64_t ipIn, uint64_t ipOut,
+					   uint64_t ztIn, uint64_t ztOut, uint64_t lastSeen,
+					   const std::map<unsigned int, uint64_t>* incomingPorts,
+					   const std::map<unsigned int, uint64_t>* outgoingPorts,
+					   uint64_t overlayIn, uint64_t overlayOut) {
+		char peerText[16], ipText[64];
+		peer.toString(peerText);
+		ip.toIpString(ipText);
+		nlohmann::json row = nlohmann::json::object();
+		row["ztAddress"] = peerText;
+		row["ipAddress"] = ipText;
+		row["peerRole"] = role;
+		row["pairBytesIncoming"] = pairIn;
+		row["pairBytesOutgoing"] = pairOut;
+		row["ipBytesIncoming"] = ipIn;
+		row["ipBytesOutgoing"] = ipOut;
+		row["ztBytesIncoming"] = ztIn;
+		row["ztBytesOutgoing"] = ztOut;
+		setDisplayBytes(row, ipIn, ipOut, ztIn, ztOut);
+		row["lastSeen"] = lastSeen;
+		const uint64_t authenticatedIn = (strcmp(role, "overlay") == 0) ? 0 : pairIn;
+		const uint64_t authenticatedOut = (strcmp(role, "overlay") == 0) ? 0 : pairOut;
+		row["WireBytesIncoming"] = pairIn;
+		row["WireBytesOutgoing"] = pairOut;
+		row["LogicalBytesIncoming"] = pairIn;
+		row["LogicalBytesOutgoing"] = pairOut;
+		row["AuthBytesIncoming"] = authenticatedIn;
+		row["AuthBytesOutgoing"] = authenticatedOut;
+		row["SuspiciousPacketCount"] = 0;
+		row["AttackEventCount"] = 0;
+		row["MaxDivergenceRatio"] = 0.0;
+		const std::map<unsigned int, uint64_t> emptyPorts;
+		const auto& incoming = incomingPorts ? *incomingPorts : emptyPorts;
+		const auto& outgoing = outgoingPorts ? *outgoingPorts : emptyPorts;
+		row["wireIncomingPorts"] = portCounts(incoming);
+		row["wireOutgoingPorts"] = portCounts(outgoing);
+		row["authIncomingPorts"] = portCounts(incoming);
+		row["authOutgoingPorts"] = portCounts(outgoing);
+		row["incomingPorts"] = portCounts(incoming);
+		row["outgoingPorts"] = portCounts(outgoing);
+		auto count = [](const std::map<unsigned int, uint64_t>& ports, unsigned int port) {
+			const auto it = ports.find(port);
+			return it == ports.end() ? uint64_t(0) : it->second;
+		};
+		row["primaryIncoming"] = (strcmp(role, "overlay") == 0) ? overlayIn : count(incoming, primaryPort);
+		row["primaryOutgoing"] = (strcmp(role, "overlay") == 0) ? overlayOut : count(outgoing, primaryPort);
+		row["secondaryIncoming"] = count(incoming, secondaryPort);
+		row["secondaryOutgoing"] = count(outgoing, secondaryPort);
+		row["tertiaryIncoming"] = count(incoming, tertiaryPort);
+		row["tertiaryOutgoing"] = count(outgoing, tertiaryPort);
+		if (strcmp(role, "overlay") == 0) {
+			row["overlayPacketsIncoming"] = overlayIn;
+			row["overlayPacketsOutgoing"] = overlayOut;
+		}
+		return row;
+	};
 	{
 		Mutex::Lock lock(_peerPortStats_m);
 		for (const auto& entry : _peerPortStats) {
-			char peerText[16], ipText[64];
-			entry.first.first.toString(peerText);
-			entry.first.second.toIpString(ipText);
-			nlohmann::json row = nlohmann::json::object();
-			row["ztAddress"] = peerText;
-			row["ipAddress"] = ipText;
-			row["lastSeen"] = entry.second.lastSeen;
-			row["incomingPorts"] = portCounts(entry.second.incoming);
-			row["outgoingPorts"] = portCounts(entry.second.outgoing);
-			row["primaryIncoming"] = entry.second.incoming.count(primaryPort) ? entry.second.incoming.at(primaryPort) : 0;
-			row["primaryOutgoing"] = entry.second.outgoing.count(primaryPort) ? entry.second.outgoing.at(primaryPort) : 0;
-			row["secondaryIncoming"] = entry.second.incoming.count(secondaryPort) ? entry.second.incoming.at(secondaryPort) : 0;
-			row["secondaryOutgoing"] = entry.second.outgoing.count(secondaryPort) ? entry.second.outgoing.at(secondaryPort) : 0;
-			row["tertiaryIncoming"] = entry.second.incoming.count(tertiaryPort) ? entry.second.incoming.at(tertiaryPort) : 0;
-			row["tertiaryOutgoing"] = entry.second.outgoing.count(tertiaryPort) ? entry.second.outgoing.at(tertiaryPort) : 0;
-			peerRows.push_back(row);
+			if (! hasIncomingData(entry.second))
+				continue;
+			const Address& peer = entry.first.first;
+			const InetAddress& ip = entry.first.second;
+			ipIncomingBytes[ip] += entry.second.bytesIncoming;
+			ipOutgoingBytes[ip] += entry.second.bytesOutgoing;
+			ztIncomingBytes[peer] += entry.second.bytesIncoming;
+			ztOutgoingBytes[peer] += entry.second.bytesOutgoing;
 		}
 	}
+	nlohmann::json peerRows = nlohmann::json::array();
+	uint64_t incomingPortEntries = 0, outgoingPortEntries = 0;
+	std::set<InetAddress> uniqueIPs;
+	std::set<Address> uniquePeers;
+	std::set<std::pair<Address, InetAddress> > peerPairs;
+	{
+		Mutex::Lock lock(_peerPortStats_m);
+		for (const auto& entry : _peerPortStats) {
+			if (! hasIncomingData(entry.second))
+				continue;
+			uniquePeers.insert(entry.first.first);
+			uniqueIPs.insert(entry.first.second);
+			peerPairs.insert(entry.first);
+			incomingPortEntries += entry.second.incoming.size();
+			outgoingPortEntries += entry.second.outgoing.size();
+			const ZT_PeerRole role = RR->topology->role(entry.first.first);
+			const char* roleName = role == ZT_PEER_ROLE_PLANET ? "PLANET" :
+				(role == ZT_PEER_ROLE_MOON ? "MOON" : "LEAF");
+			peerRows.push_back(makePeerRow(entry.first.first, entry.first.second, roleName,
+				entry.second.bytesIncoming, entry.second.bytesOutgoing,
+				ipIncomingBytes[entry.first.second], ipOutgoingBytes[entry.first.second],
+				ztIncomingBytes[entry.first.first], ztOutgoingBytes[entry.first.first],
+				entry.second.lastSeen, &entry.second.incoming, &entry.second.outgoing, 0, 0));
+		}
+	}
+	struct OverlayPeerStats {
+		uint64_t incomingBytes = 0;
+		uint64_t outgoingBytes = 0;
+		uint64_t incomingPackets = 0;
+		uint64_t outgoingPackets = 0;
+		uint64_t lastSeen = 0;
+	};
+	std::map<std::pair<Address, InetAddress>, OverlayPeerStats> overlayPeerRows;
+	{
+		Mutex::Lock lock(_overlayPairStats_m);
+		for (const auto& entry : _overlayPairStats) {
+			const auto key = entry.first.second;
+			OverlayPeerStats& row = overlayPeerRows[key];
+			row.incomingBytes += entry.second.bytesIncoming;
+			row.outgoingBytes += entry.second.bytesOutgoing;
+			row.incomingPackets += entry.second.packetsIncoming;
+			row.outgoingPackets += entry.second.packetsOutgoing;
+			row.lastSeen = std::max(row.lastSeen, entry.second.lastSeen);
+		}
+	}
+	std::map<InetAddress, uint64_t> overlayIpIn, overlayIpOut;
+	std::map<Address, uint64_t> overlayZtIn, overlayZtOut;
+	for (const auto& entry : overlayPeerRows) {
+		overlayIpIn[entry.first.second] += entry.second.incomingBytes;
+		overlayIpOut[entry.first.second] += entry.second.outgoingBytes;
+		overlayZtIn[entry.first.first] += entry.second.incomingBytes;
+		overlayZtOut[entry.first.first] += entry.second.outgoingBytes;
+	}
+	for (const auto& entry : overlayPeerRows) {
+		if (peerPairs.find(entry.first) != peerPairs.end())
+			continue;
+		peerRows.push_back(makePeerRow(entry.first.first, entry.first.second, "overlay",
+			entry.second.incomingBytes, entry.second.outgoingBytes,
+			overlayIpIn[entry.first.second], overlayIpOut[entry.first.second],
+			overlayZtIn[entry.first.first], overlayZtOut[entry.first.first],
+			entry.second.lastSeen, nullptr, nullptr,
+			entry.second.incomingPackets, entry.second.outgoingPackets));
+	}
 	stats["peersByZtAddressAndIP"] = peerRows;
+	nlohmann::json networkUsage = nlohmann::json::object();
+	nlohmann::json perNetwork = nlohmann::json::array();
+	std::map<uint64_t, OverlayNetworkStats> networkCounts;
+	OverlayNetworkStats otherCounts;
+	{
+		Mutex::Lock lock(_overlayNetworkStats_m);
+		networkCounts = _overlayNetworkStats;
+		otherCounts = _overlayOtherStats;
+	}
+	for (const auto& entry : networkCounts) {
+			char networkText[32];
+			OSUtils::ztsnprintf(networkText, sizeof(networkText), "%016llx", (unsigned long long)entry.first);
+			const SharedPtr<Network> joinedNetwork = network(entry.first);
+			nlohmann::json row = nlohmann::json::object();
+			row["nwid"] = networkText;
+			row["name"] = joinedNetwork ? joinedNetwork->config().name : "";
+			row["incoming"] = entry.second.incoming;
+			row["outgoing"] = entry.second.outgoing;
+			perNetwork.push_back(row);
+	}
+	nlohmann::json other = nlohmann::json::object();
+	other["incoming"] = otherCounts.incoming;
+	other["outgoing"] = otherCounts.outgoing;
+	networkUsage["other"] = other;
+	networkUsage["perNetwork"] = perNetwork;
+	stats["networkUsage"] = networkUsage;
+	nlohmann::json overlayEndpoints = nlohmann::json::array();
+	std::map<std::pair<uint64_t, Address>, std::pair<uint64_t, uint64_t> > overlayByPeer;
+	{
+		Mutex::Lock lock(_overlayPairStats_m);
+		for (const auto& entry : _overlayPairStats) {
+			auto& counts = overlayByPeer[std::make_pair(entry.first.first, entry.first.second.first)];
+			counts.first += entry.second.packetsIncoming;
+			counts.second += entry.second.packetsOutgoing;
+		}
+	}
+	for (const auto& entry : overlayByPeer) {
+		char networkText[32], peerText[16];
+		OSUtils::ztsnprintf(networkText, sizeof(networkText), "%016llx", (unsigned long long)entry.first.first);
+		entry.first.second.toString(peerText);
+		nlohmann::json row = nlohmann::json::object();
+		row["nwid"] = networkText;
+		row["ztAddress"] = peerText;
+		row["incoming"] = entry.second.first;
+		row["outgoing"] = entry.second.second;
+		overlayEndpoints.push_back(row);
+	}
+	stats["overlayEndpoints"] = overlayEndpoints;
+	nlohmann::json diagnostics = nlohmann::json::object();
+	{
+		Mutex::Lock lock(_peerPortStats_m);
+		diagnostics["peerStatsTableSize"] = _peerPortStats.size();
+	}
+	diagnostics["uniqueZTAddresses"] = uniquePeers.size();
+	diagnostics["uniqueIPAddresses"] = uniqueIPs.size();
+	diagnostics["seenIncomingPeerPortsSize"] = incomingPortEntries;
+	diagnostics["seenOutgoingPeerPortsSize"] = outgoingPortEntries;
+	try {
+		diagnostics["allPeersCount"] = RR->topology->allPeers().size();
+	}
+	catch (...) {
+		diagnostics["allPeersCount"] = "unavailable";
+	}
+	stats["diagnostics"] = diagnostics;
 	nlohmann::json endpointRows = nlohmann::json::array();
 	{
 		Mutex::Lock lock(_peerEndpointStats_m);
@@ -369,7 +586,7 @@ ZT_ResultCode Node::processVirtualNetworkFrame(void* tptr,
 											   volatile int64_t* nextBackgroundTaskDeadline)
 {
 	_now = now;
-	observeOverlayAddressPairs(nwid, MAC(sourceMac), MAC(destMac), etherType, frameData, frameLength);
+	observeOverlayAddressPairs(nwid, MAC(sourceMac), MAC(destMac), etherType, frameData, frameLength, false);
 	SharedPtr<Network> nw(this->network(nwid));
 	if (nw) {
 		RR->sw->onLocalEthernet(tptr, nw, MAC(sourceMac), MAC(destMac), etherType, vlanId, frameData, frameLength);
@@ -380,7 +597,7 @@ ZT_ResultCode Node::processVirtualNetworkFrame(void* tptr,
 	}
 }
 
-void Node::observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, const void* data, unsigned int len)
+void Node::observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, const void* data, unsigned int len, bool incoming)
 {
 	if (! data)
 		return;
@@ -412,6 +629,11 @@ void Node::observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC&
 		}
 	}
 
+	if ((srcIp.isV4() || srcIp.isV6() || dstIp.isV4() || dstIp.isV6())) {
+		Mutex::Lock lock(_overlayNetworkStats_m);
+		OverlayNetworkStats& counts = belongsToNetwork(nwid) ? _overlayNetworkStats[nwid] : _overlayOtherStats;
+		++(incoming ? counts.incoming : counts.outgoing);
+	}
 	const uint64_t now = _now > 0 ? static_cast<uint64_t>(_now) : 0;
 	Mutex::Lock lock(_overlayPairStats_m);
 	auto record = [&](const Address& zt, const InetAddress& ip) {
@@ -436,6 +658,8 @@ void Node::observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC&
 			entry = _overlayPairStats.insert(std::make_pair(key, OverlayPairObservation())).first;
 		}
 		entry->second.lastSeen = now;
+		(incoming ? entry->second.bytesIncoming : entry->second.bytesOutgoing) += len;
+		++(incoming ? entry->second.packetsIncoming : entry->second.packetsOutgoing);
 	};
 	record(srcZt, srcIp);
 	if (srcZt != dstZt || srcIp.ipOnly() != dstIp.ipOnly())
