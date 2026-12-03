@@ -363,6 +363,14 @@ public class Node {
         return status(nodeId);
     }
 
+    public boolean isManagedAddressAllowed(
+        String target,
+        boolean allowManaged,
+        boolean allowGlobal,
+        boolean allowDefault) {
+        return isManagedAddressAllowedNative(target, allowManaged, allowGlobal, allowDefault);
+    }
+
     /**
      * Get a list of known peer nodes
      *
@@ -499,4 +507,10 @@ public class Node {
     private native String overlayLookupJson(long nodeId, String queryType, String value);
 
     private native VirtualNetworkConfig[] networkConfigs(long nodeId);
+
+    private native boolean isManagedAddressAllowedNative(
+        String target,
+        boolean allowManaged,
+        boolean allowGlobal,
+        boolean allowDefault);
 }

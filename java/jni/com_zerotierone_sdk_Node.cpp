@@ -1545,6 +1545,25 @@ JNIEXPORT jobjectArray JNICALL Java_com_zerotier_sdk_Node_networkConfigs(
     return networkListObject;
 }
 
+JNIEXPORT jboolean JNICALL Java_com_zerotier_sdk_Node_isManagedAddressAllowedNative(
+    JNIEnv *env, jobject, jstring targetText, jboolean allowManaged,
+    jboolean allowGlobal, jboolean allowDefault)
+{
+    if (targetText == NULL) {
+        return JNI_FALSE;
+    }
+    const char *targetChars = env->GetStringUTFChars(targetText, NULL);
+    if (targetChars == NULL) {
+        return JNI_FALSE;
+    }
+    const ZeroTier::InetAddress target(targetChars);
+    const bool valid = target.isV4() || target.isV6();
+    const bool allowed = valid && ZeroTier::Node::isManagedAddressAllowed(
+        target, allowManaged == JNI_TRUE, allowGlobal == JNI_TRUE, allowDefault == JNI_TRUE);
+    env->ReleaseStringUTFChars(targetText, targetChars);
+    return allowed ? JNI_TRUE : JNI_FALSE;
+}
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

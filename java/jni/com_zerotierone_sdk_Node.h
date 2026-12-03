@@ -157,6 +157,14 @@ JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_overlayLookupJson
 JNIEXPORT jobjectArray JNICALL Java_com_zerotier_sdk_Node_networkConfigs
   (JNIEnv *, jobject, jlong);
 
+/*
+ * Class:     com_zerotier_sdk_Node
+ * Method:    isManagedAddressAllowedNative
+ * Signature: (Ljava/lang/String;ZZZ)Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_zerotier_sdk_Node_isManagedAddressAllowedNative
+  (JNIEnv *, jobject, jstring, jboolean, jboolean, jboolean);
+
 #ifdef __cplusplus
 }
 #endif
