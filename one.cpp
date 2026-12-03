@@ -899,11 +899,30 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 		return s + std::string((std::size_t)(width - w), ' ');
 	};
 
+	uint32_t primaryPort = 0;
 	uint32_t secondaryPort = 0;
+	uint32_t tertiaryPort = 0;
+	std::vector<uint32_t> actualBoundPorts;
+	bool hasActualBoundPorts = false;
 	if (j.contains("portConfiguration")) {
 		const auto& portConfig = j["portConfiguration"];
+		primaryPort = portConfig.value("primaryPort", 0U);
 		secondaryPort = portConfig.value("secondaryPort", 0U);
+		tertiaryPort = portConfig.value("tertiaryPort", 0U);
+		if (portConfig.contains("actualBoundPorts") && portConfig["actualBoundPorts"].is_array()) {
+			hasActualBoundPorts = true;
+			for (const auto& port : portConfig["actualBoundPorts"]) {
+				if (port.is_number_unsigned() || port.is_number_integer()) {
+					actualBoundPorts.push_back(port.get<uint32_t>());
+				}
+			}
+		}
 	}
+	auto portIsBound = [&](uint32_t port) {
+		return hasActualBoundPorts
+			? std::find(actualBoundPorts.begin(), actualBoundPorts.end(), port) != actualBoundPorts.end()
+			: port != 0;
+	};
 
 	for (const auto& peerData : j["peersByZtAddressAndIP"]) {
 		std::string ztaddr = peerData.value("ztAddress", "");
@@ -928,10 +947,6 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 
 		const uint64_t primaryIn = peerData.value("primaryIncoming", 0ULL);
 		const uint64_t primaryOut = peerData.value("primaryOutgoing", 0ULL);
-		const uint64_t secondaryIn = (secondaryPort > 0) ? peerData.value("secondaryIncoming", 0ULL) : 0ULL;
-		const uint64_t secondaryOut = (secondaryPort > 0) ? peerData.value("secondaryOutgoing", 0ULL) : 0ULL;
-		const uint64_t tertiaryIn = peerData.value("tertiaryIncoming", 0ULL);
-		const uint64_t tertiaryOut = peerData.value("tertiaryOutgoing", 0ULL);
 		const uint64_t overlayPacketsIn = peerData.value("overlayPacketsIncoming", 0ULL);
 		const uint64_t overlayPacketsOut = peerData.value("overlayPacketsOutgoing", 0ULL);
 
@@ -940,8 +955,24 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 			portUsage = cliStatsFormatBytesCompact(overlayPacketsIn) + ":" + cliStatsFormatBytesCompact(overlayPacketsOut);
 		}
 		else {
-			portUsage = cliStatsFormatBytesCompact(primaryIn) + ":" + cliStatsFormatBytesCompact(primaryOut) + ", " + cliStatsFormatBytesCompact(secondaryIn) + ":" + cliStatsFormatBytesCompact(secondaryOut) + ", "
-						+ cliStatsFormatBytesCompact(tertiaryIn) + ":" + cliStatsFormatBytesCompact(tertiaryOut);
+			std::vector<std::string> portCounters;
+			if (!hasActualBoundPorts || portIsBound(primaryPort)) {
+				portCounters.push_back(cliStatsFormatBytesCompact(primaryIn) + ":" + cliStatsFormatBytesCompact(primaryOut));
+			}
+			if (portIsBound(secondaryPort)) {
+				const uint64_t incoming = peerData.value("secondaryIncoming", 0ULL);
+				const uint64_t outgoing = peerData.value("secondaryOutgoing", 0ULL);
+				portCounters.push_back(cliStatsFormatBytesCompact(incoming) + ":" + cliStatsFormatBytesCompact(outgoing));
+			}
+			if (portIsBound(tertiaryPort)) {
+				const uint64_t incoming = peerData.value("tertiaryIncoming", 0ULL);
+				const uint64_t outgoing = peerData.value("tertiaryOutgoing", 0ULL);
+				portCounters.push_back(cliStatsFormatBytesCompact(incoming) + ":" + cliStatsFormatBytesCompact(outgoing));
+			}
+			for (const auto& counter : portCounters) {
+				if (!portUsage.empty()) portUsage += ", ";
+				portUsage += counter;
+			}
 		}
 
 		StatsRow row;
