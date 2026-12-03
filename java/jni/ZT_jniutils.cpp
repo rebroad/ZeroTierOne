@@ -313,6 +313,11 @@ jobject newNetworkConfig(JNIEnv *env, const ZT_VirtualNetworkConfig &vnetConfig)
         return NULL;
     }
 
+    jstring authenticationUrl = env->NewStringUTF(vnetConfig.authenticationURL);
+    if (env->ExceptionCheck() || authenticationUrl == NULL) {
+        return NULL;
+    }
+
     jobject vnetConfigObj = env->NewObject(
             VirtualNetworkConfig_class,
             VirtualNetworkConfig_ctor,
@@ -329,7 +334,10 @@ jobject newNetworkConfig(JNIEnv *env, const ZT_VirtualNetworkConfig &vnetConfig)
             (jlong)vnetConfig.netconfRevision,
             (jobjectArray)assignedAddrArrayObj,
             (jobjectArray)routesArrayObj,
-            (jobject)dnsObj);
+            (jobject)dnsObj,
+            (jboolean)vnetConfig.ssoEnabled,
+            (jstring)authenticationUrl,
+            (jlong)vnetConfig.authenticationExpiryTime);
     if(env->ExceptionCheck() || vnetConfigObj == NULL)
     {
         LOGE("Error creating new VirtualNetworkConfig object");

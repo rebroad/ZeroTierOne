@@ -76,7 +76,18 @@ public class VirtualNetworkConfig implements Comparable<VirtualNetworkConfig> {
 
     private final VirtualNetworkDNS dns;
 
+    private final boolean ssoEnabled;
+
+    private final String authenticationURL;
+
+    private final long authenticationExpiryTime;
+
     public VirtualNetworkConfig(long nwid, long mac, String name, VirtualNetworkStatus status, VirtualNetworkType type, int mtu, boolean dhcp, boolean bridge, boolean broadcastEnabled, int portError, long netconfRevision, InetSocketAddress[] assignedAddresses, VirtualNetworkRoute[] routes, VirtualNetworkDNS dns) {
+        this(nwid, mac, name, status, type, mtu, dhcp, bridge, broadcastEnabled, portError,
+                netconfRevision, assignedAddresses, routes, dns, false, "", 0L);
+    }
+
+    public VirtualNetworkConfig(long nwid, long mac, String name, VirtualNetworkStatus status, VirtualNetworkType type, int mtu, boolean dhcp, boolean bridge, boolean broadcastEnabled, int portError, long netconfRevision, InetSocketAddress[] assignedAddresses, VirtualNetworkRoute[] routes, VirtualNetworkDNS dns, boolean ssoEnabled, String authenticationURL, long authenticationExpiryTime) {
         this.nwid = nwid;
         this.mac = mac;
         this.name = name;
@@ -97,11 +108,14 @@ public class VirtualNetworkConfig implements Comparable<VirtualNetworkConfig> {
         this.assignedAddresses = assignedAddresses;
         this.routes = routes;
         this.dns = dns;
+        this.ssoEnabled = ssoEnabled;
+        this.authenticationURL = authenticationURL;
+        this.authenticationExpiryTime = authenticationExpiryTime;
     }
 
     @Override
     public String toString() {
-        return "VirtualNetworkConfig(" + StringUtils.networkIdToString(nwid) + ", " + StringUtils.macAddressToString(mac) + ", " + name + ", " + status + ", " + type + ", " + mtu + ", " + dhcp + ", " + bridge + ", " + broadcastEnabled + ", " + portError + ", " + netconfRevision + ", " + Arrays.toString(assignedAddresses) + ", " + Arrays.toString(routes) + ", " + dns + ")";
+        return "VirtualNetworkConfig(" + StringUtils.networkIdToString(nwid) + ", " + StringUtils.macAddressToString(mac) + ", " + name + ", " + status + ", " + type + ", " + mtu + ", " + dhcp + ", " + bridge + ", " + broadcastEnabled + ", " + portError + ", " + netconfRevision + ", " + Arrays.toString(assignedAddresses) + ", " + Arrays.toString(routes) + ", " + dns + ", " + ssoEnabled + ", " + authenticationURL + ", " + authenticationExpiryTime + ")";
     }
 
     @Override
@@ -266,6 +280,11 @@ public class VirtualNetworkConfig implements Comparable<VirtualNetworkConfig> {
             return false;
         }
 
+        if (ssoEnabled != old.ssoEnabled || authenticationExpiryTime != old.authenticationExpiryTime ||
+                !authenticationURL.equals(old.authenticationURL)) {
+            return false;
+        }
+
         return true;
     }
 
@@ -292,6 +311,9 @@ public class VirtualNetworkConfig implements Comparable<VirtualNetworkConfig> {
         result = 37 * result + Arrays.hashCode(assignedAddresses);
         result = 37 * result + Arrays.hashCode(routes);
         result = 37 * result + (dns == null ? 0 : dns.hashCode());
+        result = 37 * result + (ssoEnabled ? 1 : 0);
+        result = 37 * result + authenticationURL.hashCode();
+        result = 37 * result + (int) (authenticationExpiryTime ^ (authenticationExpiryTime >>> 32));
 
         return result;
     }
@@ -408,5 +430,17 @@ public class VirtualNetworkConfig implements Comparable<VirtualNetworkConfig> {
      */
     public VirtualNetworkDNS getDns() {
         return dns;
+    }
+
+    public boolean isSsoEnabled() {
+        return ssoEnabled;
+    }
+
+    public String getAuthenticationURL() {
+        return authenticationURL;
+    }
+
+    public long getAuthenticationExpiryTime() {
+        return authenticationExpiryTime;
     }
 }
