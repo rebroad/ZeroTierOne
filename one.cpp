@@ -400,8 +400,10 @@ struct GeoIpResolver {
 		if (initialized)
 			return;
 		initialized = true;
+		const char* prefix = getenv("PREFIX");
+		const std::string prefixPath = (prefix && *prefix) ? prefix : "";
 #ifdef ZT_HAVE_MAXMINDDB
-		const char* paths[] = {
+		std::vector<std::string> paths = {
 			"/var/lib/geoip/GeoLite2-Country.mmdb",
 			"/var/lib/geoip/GeoLite2-City.mmdb",
 			"/usr/share/GeoIP/GeoLite2-Country.mmdb",
@@ -411,8 +413,14 @@ struct GeoIpResolver {
 			"C:\\ProgramData\\ZeroTier\\One\\GeoLite2-City.mmdb",
 #endif
 		};
-		for (unsigned int i = 0; i < (sizeof(paths) / sizeof(paths[0])); ++i) {
-			const int rc = MMDB_open(paths[i], MMDB_MODE_MMAP, &mmdb);
+		if (! prefixPath.empty()) {
+			paths.push_back(prefixPath + "/var/lib/geoip/GeoLite2-Country.mmdb");
+			paths.push_back(prefixPath + "/var/lib/geoip/GeoLite2-City.mmdb");
+			paths.push_back(prefixPath + "/share/GeoIP/GeoLite2-Country.mmdb");
+			paths.push_back(prefixPath + "/share/GeoIP/GeoLite2-City.mmdb");
+		}
+		for (const std::string& path : paths) {
+			const int rc = MMDB_open(path.c_str(), MMDB_MODE_MMAP, &mmdb);
 			if (rc == MMDB_SUCCESS) {
 				mmdbAvailable = true;
 				break;
@@ -421,8 +429,14 @@ struct GeoIpResolver {
 #endif
 		// Keep Tor's range files available as a fallback for addresses missing
 		// from the MaxMind database as well as for systems without MaxMind.
-		torGeoIp4Available = loadTorGeoIp4("/usr/share/tor/geoip");
-		torGeoIp6Available = loadTorGeoIp6("/usr/share/tor/geoip6");
+		if (! prefixPath.empty()) {
+			torGeoIp4Available = loadTorGeoIp4((prefixPath + "/share/tor/geoip").c_str());
+			torGeoIp6Available = loadTorGeoIp6((prefixPath + "/share/tor/geoip6").c_str());
+		}
+		if (! torGeoIp4Available)
+			torGeoIp4Available = loadTorGeoIp4("/usr/share/tor/geoip");
+		if (! torGeoIp6Available)
+			torGeoIp6Available = loadTorGeoIp6("/usr/share/tor/geoip6");
 	}
 
 	std::string countryIso(const std::string& ip)

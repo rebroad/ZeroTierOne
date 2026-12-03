@@ -12,3 +12,7 @@
 `peersByZtAddressAndIP` is keyed by `(peer ZeroTier address, remote IP)` and preserves the existing aggregate behavior. `peersByZtAddressAndEndpoint` is keyed by `(peer ZeroTier address, full remote IP and UDP port)`. Endpoint rows include the remote port plus incoming and outgoing counts indexed by local UDP port. The endpoint table retains at most 4096 rows and evicts the least recently observed row when full; the aggregate table has its own 4096-row bound.
 
 The `/stats` endpoint uses the normal authenticated control-plane access policy. `zerotier-cli stats` prints both aggregate and endpoint views; `zerotier-cli -j stats` prints the JSON response. The observed remote port is the source/destination UDP port of ZeroTier wire traffic, not an application port exposed by the peer.
+
+## Country flags on Termux
+
+The Android CLI build uses Tor's GeoIP range files as its country lookup fallback. It checks `$PREFIX/share/tor/geoip` and `$PREFIX/share/tor/geoip6` when `PREFIX` is set, as it is in Termux. Install the Termux `tor` package (`pkg install tor`) to provide these data files; the Tor service itself does not need to be running.
