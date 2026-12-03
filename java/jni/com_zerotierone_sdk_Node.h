@@ -165,6 +165,30 @@ JNIEXPORT jobjectArray JNICALL Java_com_zerotier_sdk_Node_networkConfigs
 JNIEXPORT jboolean JNICALL Java_com_zerotier_sdk_Node_isManagedAddressAllowedNative
   (JNIEnv *, jobject, jstring, jboolean, jboolean, jboolean);
 
+/*
+ * Class:     com_zerotier_sdk_Node
+ * Method:    bondPeerJsonNative
+ * Signature: (JLjava/lang/String;)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_bondPeerJsonNative
+  (JNIEnv *, jobject, jlong, jstring);
+
+/*
+ * Class:     com_zerotier_sdk_Node
+ * Method:    rotateBondNative
+ * Signature: (JLjava/lang/String;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_zerotier_sdk_Node_rotateBondNative
+  (JNIEnv *, jobject, jlong, jstring);
+
+/*
+ * Class:     com_zerotier_sdk_Node
+ * Method:    setBondMtuNative
+ * Signature: (JILjava/lang/String;Ljava/lang/String;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_com_zerotier_sdk_Node_setBondMtuNative
+  (JNIEnv *, jobject, jlong, jint, jstring, jstring);
+
 #ifdef __cplusplus
 }
 #endif

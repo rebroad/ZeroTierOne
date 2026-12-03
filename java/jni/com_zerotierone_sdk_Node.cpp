@@ -32,8 +32,11 @@
 
 #include <ZeroTierOne.h>
 #include "Node.hpp"
+#include "Bond.hpp"
 #include "Mutex.hpp"
 #include "Packet.hpp"
+#include "PeerJson.hpp"
+#include "Utils.hpp"
 #include "WorldJson.hpp"
 
 #include <nlohmann/json.hpp>
@@ -244,7 +247,7 @@ namespace {
         assert(ref);
         assert(ref->node == node);
         JNIEnv *env;
-        
+
         jint getEnvRet;
         assert(ref->jvm);
         getEnvRet = ref->jvm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6);
@@ -401,7 +404,7 @@ namespace {
             const void *buffer,
             int bufferLength) {
         LOGV("StatePutFunction");
-        
+
         char p[4096] = {0};
         bool secure = false;
         int res = 0;
@@ -637,7 +640,7 @@ namespace {
         {
             return -103;
         }
-        
+
         int retval = env->CallIntMethod(ref->packetSender, PacketSender_onSendPacketRequested_method, (jlong)localSocket, (jobject)remoteAddressObj, (jbyteArray)bufferObj, (jint)0);
         if (env->ExceptionCheck()) {
             LOGE("Exception calling onSendPacketRequested");
@@ -720,7 +723,7 @@ namespace {
             LOGE("Unhandled pending exception");
             return false;
         }
-        
+
         //
         // may be NULL
         //
@@ -760,7 +763,7 @@ namespace {
             //
             return false;
         }
-        
+
         JniRef *ref = found->second;
 
         assert(ref);
@@ -1562,6 +1565,110 @@ JNIEXPORT jboolean JNICALL Java_com_zerotier_sdk_Node_isManagedAddressAllowedNat
         target, allowManaged == JNI_TRUE, allowGlobal == JNI_TRUE, allowDefault == JNI_TRUE);
     env->ReleaseStringUTFChars(targetText, targetChars);
     return allowed ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_bondPeerJsonNative(
+    JNIEnv *env, jobject, jlong id, jstring peerAddress)
+{
+    if (peerAddress == NULL) {
+        return NULL;
+    }
+    const char *addressChars = env->GetStringUTFChars(peerAddress, NULL);
+    if (addressChars == NULL) {
+        return NULL;
+    }
+    const uint64_t address = ZeroTier::Utils::hexStrToU64(addressChars);
+    env->ReleaseStringUTFChars(peerAddress, addressChars);
+
+    ZT_Node *node = findNode((int64_t)id);
+    if (node == NULL) {
+        return NULL;
+    }
+    auto *sdkNode = reinterpret_cast<ZeroTier::Node *>(node);
+    ZeroTier::Bond *bondController = sdkNode->bondController();
+    if (bondController == NULL || !ZeroTier::Bond::inUse()) {
+        return NULL;
+    }
+
+    ZT_PeerList *peers = ZT_Node_peers(node);
+    if (peers == NULL) {
+        return NULL;
+    }
+    jstring result = NULL;
+    for (unsigned long index = 0; index < peers->peerCount; ++index) {
+        const ZT_Peer *peer = &peers->peers[index];
+        if (peer->address != address) {
+            continue;
+        }
+        ZeroTier::SharedPtr<ZeroTier::Bond> bond = bondController->getBondByPeerId(address);
+        if (bond) {
+            nlohmann::json output;
+            ZeroTier::peerToJson(output, peer, bond, false);
+            const std::string serialized = output.dump();
+            result = env->NewStringUTF(serialized.c_str());
+        }
+        break;
+    }
+    ZT_Node_freeQueryResult(node, peers);
+    return result;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_zerotier_sdk_Node_rotateBondNative(
+    JNIEnv *env, jobject, jlong id, jstring peerAddress)
+{
+    if (peerAddress == NULL) {
+        return JNI_FALSE;
+    }
+    const char *addressChars = env->GetStringUTFChars(peerAddress, NULL);
+    if (addressChars == NULL) {
+        return JNI_FALSE;
+    }
+    const uint64_t address = ZeroTier::Utils::hexStrToU64(addressChars);
+    env->ReleaseStringUTFChars(peerAddress, addressChars);
+
+    ZT_Node *node = findNode((int64_t)id);
+    if (node == NULL) {
+        return JNI_FALSE;
+    }
+    auto *sdkNode = reinterpret_cast<ZeroTier::Node *>(node);
+    ZeroTier::Bond *bondController = sdkNode->bondController();
+    if (bondController == NULL || !ZeroTier::Bond::inUse()) {
+        return JNI_FALSE;
+    }
+    ZeroTier::SharedPtr<ZeroTier::Bond> bond = bondController->getBondByPeerId(address);
+    return bond && bond->abForciblyRotateLink() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_zerotier_sdk_Node_setBondMtuNative(
+    JNIEnv *env, jobject, jlong id, jint mtu, jstring interfaceName, jstring address)
+{
+    if (mtu < 68 || mtu > 65535 || interfaceName == NULL || address == NULL) {
+        return JNI_FALSE;
+    }
+    const char *interfaceChars = env->GetStringUTFChars(interfaceName, NULL);
+    if (interfaceChars == NULL) {
+        return JNI_FALSE;
+    }
+    const char *addressChars = env->GetStringUTFChars(address, NULL);
+    if (addressChars == NULL) {
+        env->ReleaseStringUTFChars(interfaceName, interfaceChars);
+        return JNI_FALSE;
+    }
+    const std::string interfaceValue(interfaceChars);
+    const std::string addressValue(addressChars);
+    env->ReleaseStringUTFChars(interfaceName, interfaceChars);
+    env->ReleaseStringUTFChars(address, addressChars);
+
+    ZT_Node *node = findNode((int64_t)id);
+    if (node == NULL) {
+        return JNI_FALSE;
+    }
+    auto *sdkNode = reinterpret_cast<ZeroTier::Node *>(node);
+    ZeroTier::Bond *bondController = sdkNode->bondController();
+    if (bondController == NULL || !ZeroTier::Bond::inUse()) {
+        return JNI_FALSE;
+    }
+    return bondController->setAllMtuByTuple((uint16_t)mtu, interfaceValue, addressValue) ? JNI_TRUE : JNI_FALSE;
 }
 
 #ifdef __cplusplus

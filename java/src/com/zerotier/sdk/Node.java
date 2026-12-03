@@ -44,7 +44,7 @@ public class Node {
      * Currently set to the now value passed in at the constructor
      */
     private final long nodeId;
-    
+
     /**
      * Create a new ZeroTier One node
      *
@@ -93,7 +93,7 @@ public class Node {
 
     /**
       * Close this Node.
-      * 
+      *
       * <p>The Node object can no longer be used once this method is called.</p>
       */
     public void close() {
@@ -128,7 +128,7 @@ public class Node {
         byte[] frameData,
         long[] nextBackgroundTaskDeadline) {
         return processVirtualNetworkFrame(
-            nodeId, now, nwid, sourceMac, destMac, etherType, vlanId, 
+            nodeId, now, nwid, sourceMac, destMac, etherType, vlanId,
             frameData, nextBackgroundTaskDeadline);
     }
 
@@ -238,10 +238,10 @@ public class Node {
      * @return OK (0) or error code if a fatal error condition has occurred
      */
     public ResultCode multicastSubscribe(
-		long nwid,
-		long multicastGroup) {
-		return multicastSubscribe(nodeId, nwid, multicastGroup, 0);
-	}
+        long nwid,
+        long multicastGroup) {
+        return multicastSubscribe(nodeId, nwid, multicastGroup, 0);
+    }
 
     /**
      * Subscribe to an Ethernet multicast group
@@ -287,11 +287,11 @@ public class Node {
      * @param multicastGroup Ethernet multicast or broadcast MAC (least significant 48 bits)
      * @return OK (0) or error code if a fatal error condition has occurred
      */
-	public ResultCode multicastUnsubscribe(
-		long nwid,
-		long multicastGroup) {
-		return multicastUnsubscribe(nodeId, nwid, multicastGroup, 0);
-	}
+    public ResultCode multicastUnsubscribe(
+        long nwid,
+        long multicastGroup) {
+        return multicastUnsubscribe(nodeId, nwid, multicastGroup, 0);
+    }
 
     /**
      * Unsubscribe from an Ethernet multicast group (or all groups)
@@ -386,6 +386,18 @@ public class Node {
 
     public String overlayLookupJson(String queryType, String value) {
         return overlayLookupJson(nodeId, queryType, value);
+    }
+
+    public String bondPeerJson(String peerAddress) {
+        return bondPeerJsonNative(nodeId, peerAddress);
+    }
+
+    public boolean rotateBond(String peerAddress) {
+        return rotateBondNative(nodeId, peerAddress);
+    }
+
+    public boolean setBondMtu(int mtu, String interfaceName, String address) {
+        return setBondMtuNative(nodeId, mtu, interfaceName, address);
     }
 
     /**
@@ -505,6 +517,12 @@ public class Node {
     private native String moonsJson(long nodeId);
 
     private native String overlayLookupJson(long nodeId, String queryType, String value);
+
+    private native String bondPeerJsonNative(long nodeId, String peerAddress);
+
+    private native boolean rotateBondNative(long nodeId, String peerAddress);
+
+    private native boolean setBondMtuNative(long nodeId, int mtu, String interfaceName, String address);
 
     private native VirtualNetworkConfig[] networkConfigs(long nodeId);
 
