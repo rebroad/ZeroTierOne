@@ -992,9 +992,9 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 	std::sort(rows.begin(), rows.end(), [](const StatsRow& a, const StatsRow& b) { return a.pairTotal > b.pairTotal; });
 
 	auto roleEmoji = [](const std::string& role) -> const char* {
-		if (role == "planet")
+		if (role == "planet" || role == "PLANET" || role == "PEER_ROLE_PLANET")
 			return "🪐";
-		if (role == "moon")
+		if (role == "moon" || role == "MOON" || role == "PEER_ROLE_MOON")
 			return "🌙";
 		return "";
 	};
