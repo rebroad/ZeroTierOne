@@ -511,6 +511,11 @@
 #endif
 
 /**
+ * Timeout for considering the node online after receiving from an upstream
+ */
+#define ZT_NODE_ONLINE_TIMEOUT 500000
+
+/**
  * General rate limit timeout for multiple packet types (HELLO, etc.)
  */
 #define ZT_PEER_GENERAL_INBOUND_RATE_LIMIT 500
