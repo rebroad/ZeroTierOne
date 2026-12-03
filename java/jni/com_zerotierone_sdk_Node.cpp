@@ -35,6 +35,7 @@
 #include "Bond.hpp"
 #include "Mutex.hpp"
 #include "Packet.hpp"
+#include "Peer.hpp"
 #include "PeerJson.hpp"
 #include "Utils.hpp"
 #include "WorldJson.hpp"
