@@ -503,6 +503,8 @@ static void cliPrintHelp(const char* pn, FILE* out)
 	fprintf(out, "  leave <network ID>         - Leave a network" ZT_EOL_S);
 	fprintf(out, "  set <network ID> <setting> - Set a network setting" ZT_EOL_S);
 	fprintf(out, "  get <network ID> <setting> - Get a network setting" ZT_EOL_S);
+	fprintf(out, "  config [<setting>=<value>] - Show/set Android transport policy" ZT_EOL_S);
+	fprintf(out, "  config settings: allowMobileData, allowMeteredWifi, allowSecondaryPort (true/false)" ZT_EOL_S);
 	fprintf(out, "  dump                    - Debug settings dump for support" ZT_EOL_S);
 	fprintf(out, ZT_EOL_S "Available settings:" ZT_EOL_S);
 	fprintf(out, "  Settings to use with [get/set] may include property names from " ZT_EOL_S);
@@ -1245,6 +1247,44 @@ static int cli(int argc, char** argv)
 			printf("%u %s %s" ZT_EOL_S, scode, command.c_str(), responseBody.c_str());
 			return 1;
 		}
+	}
+	else if (command == "config") {
+		std::string body;
+		if (arg1.length()) {
+			const std::size_t eqidx = arg1.find('=');
+			if (eqidx == std::string::npos || eqidx == 0 || eqidx + 1 >= arg1.length()) {
+				fprintf(stderr, "invalid format: use config <setting>=<true|false>\n");
+				return 2;
+			}
+			const std::string key = arg1.substr(0, eqidx);
+			const std::string value = arg1.substr(eqidx + 1);
+			if ((key != "allowMobileData") && (key != "allowMeteredWifi") && (key != "allowSecondaryPort")) {
+				fprintf(stderr, "unsupported ZeroTier config setting: %s\n", key.c_str());
+				return 2;
+			}
+			if ((value != "true") && (value != "false") && (value != "1") && (value != "0") && (value != "t") && (value != "f")) {
+				fprintf(stderr, "setting value must be true or false\n");
+				return 2;
+			}
+			const bool enabled = (value == "true") || (value == "1") || (value == "t");
+			body = std::string("{\"") + key + "\":" + (enabled ? "true}" : "false}");
+		}
+		unsigned int scode = 0;
+		if (body.empty()) {
+			scode = Http::GET(1024 * 1024, 60000, (const struct sockaddr*)&addr, "/config", requestHeaders, responseHeaders, responseBody);
+		}
+		else {
+			requestHeaders["Content-Type"] = "application/json";
+			requestHeaders["Content-Length"] = std::to_string(body.length());
+			scode = Http::POST(1024 * 1024, 60000, (const struct sockaddr*)&addr, "/config", requestHeaders, body.c_str(), (unsigned long)body.length(), responseHeaders, responseBody);
+		}
+		if (scode == 200) {
+			if (json) printf("%s", cliFixJsonCRs(responseBody).c_str());
+			else printf("200 config %s" ZT_EOL_S, cliFixJsonCRs(responseBody).c_str());
+			return 0;
+		}
+		printf("%u config %s" ZT_EOL_S, scode, responseBody.c_str());
+		return 1;
 	}
 	else if ((command == "info") || (command == "status")) {
 		const unsigned int scode = Http::GET(1024 * 1024 * 16, 60000, (const struct sockaddr*)&addr, "/status", requestHeaders, responseHeaders, responseBody);

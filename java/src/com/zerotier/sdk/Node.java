@@ -174,7 +174,11 @@ public class Node {
     }
 
     public String statsJson(int primaryPort) {
-        return statsJson(nodeId, primaryPort);
+        return statsJson(primaryPort, 0, 0, primaryPort > 0 ? new int[] { primaryPort } : new int[0]);
+    }
+
+    public String statsJson(int primaryPort, int secondaryPort, int tertiaryPort, int[] actualBoundPorts) {
+        return statsJsonNative(nodeId, primaryPort, secondaryPort, tertiaryPort, actualBoundPorts);
     }
 
     /**
@@ -472,7 +476,8 @@ public class Node {
         int localPort,
         byte[] packetData);
 
-    private native String statsJson(long nodeId, int primaryPort);
+    private native String statsJsonNative(long nodeId, int primaryPort, int secondaryPort, int tertiaryPort,
+                                          int[] actualBoundPorts);
 
     private native ResultCode processBackgroundTasks(
         long nodeId,

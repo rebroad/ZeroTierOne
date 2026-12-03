@@ -1167,15 +1167,32 @@ JNIEXPORT void JNICALL Java_com_zerotier_sdk_Node_recordSentPacket(
     }
 }
 
-JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_statsJson(
-    JNIEnv *env, jobject obj, jlong id, jint primaryPort)
+JNIEXPORT jstring JNICALL Java_com_zerotier_sdk_Node_statsJsonNative(
+    JNIEnv *env, jobject obj, jlong id, jint primaryPort, jint secondaryPort,
+    jint tertiaryPort, jintArray actualBoundPortsArray)
 {
     ZT_Node *node = findNode((int64_t)id);
     if (! node)
         return NULL;
-    const unsigned int port = (primaryPort > 0) ? (unsigned int)primaryPort : 0;
-    const std::vector<unsigned int> actualBoundPorts = port ? std::vector<unsigned int>(1, port) : std::vector<unsigned int>();
-    const std::string json = reinterpret_cast<ZeroTier::Node*>(node)->statsJson(port, 0, 0, actualBoundPorts);
+    const unsigned int primary = (primaryPort > 0) ? (unsigned int)primaryPort : 0;
+    const unsigned int secondary = (secondaryPort > 0) ? (unsigned int)secondaryPort : 0;
+    const unsigned int tertiary = (tertiaryPort > 0) ? (unsigned int)tertiaryPort : 0;
+    std::vector<unsigned int> actualBoundPorts;
+    if (actualBoundPortsArray) {
+        const jsize count = env->GetArrayLength(actualBoundPortsArray);
+        std::vector<jint> ports((size_t)count);
+        if (count > 0) {
+            env->GetIntArrayRegion(actualBoundPortsArray, 0, count, ports.data());
+            if (env->ExceptionCheck())
+                return NULL;
+            for (const jint port : ports) {
+                if (port > 0 && port <= 65535)
+                    actualBoundPorts.push_back((unsigned int)port);
+            }
+        }
+    }
+    const std::string json = reinterpret_cast<ZeroTier::Node*>(node)->statsJson(
+        primary, secondary, tertiary, actualBoundPorts);
     return env->NewStringUTF(json.c_str());
 }
 
