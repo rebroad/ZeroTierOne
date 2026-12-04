@@ -504,7 +504,7 @@ static void cliPrintHelp(const char* pn, FILE* out)
 	fprintf(out, "  set <network ID> <setting> - Set a network setting" ZT_EOL_S);
 	fprintf(out, "  get <network ID> <setting> - Get a network setting" ZT_EOL_S);
 	fprintf(out, "  config [<setting>=<value>] - Show/set Android transport policy" ZT_EOL_S);
-	fprintf(out, "  config settings: allowMobileData, allowMeteredWifi, allowSecondaryPort (true/false)" ZT_EOL_S);
+	fprintf(out, "  config settings: allowMobileData, allowMeteredWifi, allowSecondaryPort, mobileHotStandby (true/false)" ZT_EOL_S);
 	fprintf(out, "  dump                    - Debug settings dump for support" ZT_EOL_S);
 	fprintf(out, ZT_EOL_S "Available settings:" ZT_EOL_S);
 	fprintf(out, "  Settings to use with [get/set] may include property names from " ZT_EOL_S);
@@ -1258,7 +1258,7 @@ static int cli(int argc, char** argv)
 			}
 			const std::string key = arg1.substr(0, eqidx);
 			const std::string value = arg1.substr(eqidx + 1);
-			if ((key != "allowMobileData") && (key != "allowMeteredWifi") && (key != "allowSecondaryPort")) {
+			if ((key != "allowMobileData") && (key != "allowMeteredWifi") && (key != "allowSecondaryPort") && (key != "mobileHotStandby")) {
 				fprintf(stderr, "unsupported ZeroTier config setting: %s\n", key.c_str());
 				return 2;
 			}
