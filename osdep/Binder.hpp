@@ -61,9 +61,6 @@
 // Period between refreshes of bindings
 #define ZT_BINDER_REFRESH_PERIOD 30000
 
-// Max number of bindings
-#define ZT_BINDER_MAX_BINDINGS 256
-
 // Maximum physical interface name length. This number is gigantic because of Windows.
 #define ZT_MAX_PHYSIFNAME 256
 
@@ -479,13 +476,13 @@ class Binder {
 						}
 					}
 #endif	 // __LINUX__
-					if (_bindingCount < ZT_BINDER_MAX_BINDINGS) {
-						_bindings[_bindingCount].udpSock = udps;
-						_bindings[_bindingCount].address = ii->first;
-						memset(_bindings[_bindingCount].ifname, 0x0, sizeof(_bindings[_bindingCount].ifname));
-						memcpy(_bindings[_bindingCount].ifname, (char*)ii->second.c_str(), (int)ii->second.length());
-						++_bindingCount;
-					}
+					if (_bindingCount == _bindings.size())
+						_bindings.push_back(_Binding());
+					_bindings[_bindingCount].udpSock = udps;
+					_bindings[_bindingCount].address = ii->first;
+					memset(_bindings[_bindingCount].ifname, 0x0, sizeof(_bindings[_bindingCount].ifname));
+					memcpy(_bindings[_bindingCount].ifname, (char*)ii->second.c_str(), (int)ii->second.length());
+					++_bindingCount;
 				}
 				else {
 					phy.close(udps, false);
@@ -588,7 +585,7 @@ class Binder {
 	}
 
   private:
-	_Binding _bindings[ZT_BINDER_MAX_BINDINGS];
+	std::vector<_Binding> _bindings;
 	std::atomic<unsigned int> _bindingCount;
 	Mutex _lock;
 };
