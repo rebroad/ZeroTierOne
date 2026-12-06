@@ -14,7 +14,9 @@ if [[ ${ZEROTIER_CLI_BUILD_MODE:-ndk} == termux ]]; then
   CLI_LOG=${TMPDIR:-/var/tmp}/zerotier-cli-build.log
   if ! (
     cd "$ZT_SOURCE_DIR"
+    # Android clang's generic .s rule links instead of assembling these x86 objects.
     RUSTC_WRAPPER= make -j"$TERMUX_BUILD_JOBS" ZT_NATIVE=0 ZT_SSO_SUPPORTED=0 \
+      ZT_USE_X64_ASM_SALSA=0 ZT_USE_X64_ASM_ED25519=0 \
       ZT_OTEL=0 MMDB_PKG= LDLIBS=-llog zerotier-one
   ) >"$CLI_LOG" 2>&1; then
     tail -n 80 "$CLI_LOG" >&2
