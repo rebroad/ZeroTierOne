@@ -208,6 +208,21 @@ jobject newPeerPhysicalPath(JNIEnv *env, const ZT_PeerPhysicalPath &ppp)
         return NULL;
     }
 
+    std::string interfaceName;
+    for (size_t i = 0; i < sizeof(ppp.ifname) && ppp.ifname[i] != '\0'; ++i) {
+        const unsigned char c = static_cast<unsigned char>(ppp.ifname[i]);
+        if (c < 0x20 || c > 0x7e) {
+            interfaceName.clear();
+            break;
+        }
+        interfaceName.push_back(static_cast<char>(c));
+    }
+    jstring interfaceNameString = env->NewStringUTF(interfaceName.c_str());
+    if (env->ExceptionCheck() || interfaceNameString == NULL) {
+        LOGE("Error creating interface name string");
+        return NULL;
+    }
+
     jobject pppObject = env->NewObject(
             PeerPhysicalPath_class,
             PeerPhysicalPath_ctor,
@@ -222,7 +237,7 @@ jobject newPeerPhysicalPath(JNIEnv *env, const ZT_PeerPhysicalPath &ppp)
             (jfloat)ppp.packetErrorRatio,
             (jfloat)ppp.relativeQuality,
             (jint)ppp.assignedFlowCount,
-            env->NewStringUTF(ppp.ifname),
+            interfaceNameString,
             (jlong)ppp.localSocket,
             (jint)ppp.localPort,
             (jboolean)(ppp.expired != 0),
