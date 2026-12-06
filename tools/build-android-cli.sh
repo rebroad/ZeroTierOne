@@ -8,6 +8,8 @@ export TMPDIR
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 ZT_SOURCE_DIR=${ZEROTIER_SOURCE_DIR:-$ROOT}
+ANDROID_CLI_INCLUDES='-Irustybits/target -isystem ext -Iext/libnatpmp -Iext/prometheus-cpp-lite-1.0/core/include -Iext/prometheus-cpp-lite-1.0/3rdparty/http-client-lite/include -Iext/prometheus-cpp-lite-1.0/simpleapi/include'
+ANDROID_CLI_CXXFLAGS="-include $SCRIPT_DIR/android-cli-compat.h"
 
 if [[ ${ZEROTIER_CLI_BUILD_MODE:-ndk} == termux ]]; then
   TERMUX_BUILD_JOBS=${TERMUX_PKG_MAKE_PROCESSES:-4}
@@ -17,7 +19,9 @@ if [[ ${ZEROTIER_CLI_BUILD_MODE:-ndk} == termux ]]; then
     # Android clang's generic .s rule links instead of assembling these x86 objects.
     RUSTC_WRAPPER= make -j"$TERMUX_BUILD_JOBS" ZT_NATIVE=0 ZT_SSO_SUPPORTED=0 \
       ZT_USE_X64_ASM_SALSA=0 ZT_USE_X64_ASM_ED25519=0 \
-      ZT_OTEL=0 MMDB_PKG= LDLIBS=-llog zerotier-one
+      ZT_OTEL=0 MMDB_PKG= LDLIBS=-llog \
+      CXXFLAGS="${CXXFLAGS:-} $ANDROID_CLI_CXXFLAGS" \
+      INCLUDES="$ANDROID_CLI_INCLUDES" zerotier-one
   ) >"$CLI_LOG" 2>&1; then
     tail -n 80 "$CLI_LOG" >&2
     exit 1
@@ -88,12 +92,6 @@ if (( USE_CPTO )); then
     "$CLI_SOURCE_DIR/ext/http-parser" "$CLI_SOURCE_DIR/ext/miniupnpc" \
     "$CLI_SOURCE_DIR/ext/libnatpmp" -type f \( -name '*.o' -o -name '*.d' \) -delete
 fi
-cat >"$CLI_BUILD_DIR/termux-pthread-affinity.h" <<'EOF'
-#include <errno.h>
-/* Linux-only thread affinity APIs are optional to this Android CLI build. */
-#define pthread_setaffinity_np(thread, size, cpuset) (ENOSYS)
-#define pthread_setattr_default_np(attr) (0)
-EOF
 MAKE_REBUILD=()
 if (( ! USE_CPTO )); then MAKE_REBUILD=(-B); fi
 
@@ -103,8 +101,8 @@ if ! (
   RUSTC_WRAPPER= make -j"$ANDROID_BUILD_JOBS" "${MAKE_REBUILD[@]}" zerotier-one \
     CC="$NDK_BIN/aarch64-linux-android${ANDROID_API}-clang" \
     CXX="$NDK_BIN/aarch64-linux-android${ANDROID_API}-clang++" \
-    CXXFLAGS="-include $CLI_BUILD_DIR/termux-pthread-affinity.h" \
-    INCLUDES='-Irustybits/target -isystem ext -Iext/libnatpmp -Iext/prometheus-cpp-lite-1.0/core/include -Iext/prometheus-cpp-lite-1.0/3rdparty/http-client-lite/include -Iext/prometheus-cpp-lite-1.0/simpleapi/include' \
+    CXXFLAGS="$ANDROID_CLI_CXXFLAGS" \
+    INCLUDES="$ANDROID_CLI_INCLUDES" \
     LDFLAGS=-static-libstdc++ \
     ZT_NATIVE=0 ZT_EMBEDDED=1 ZT_SSO_SUPPORTED=0 ZT_OTEL=0 MMDB_PKG= LDLIBS=-llog
 ) >"$CLI_LOG" 2>&1; then
