@@ -99,7 +99,6 @@
 #include <vector>
 
 #ifdef __APPLE__
-#include <CoreServices/CoreServices.h>
 #include <SystemConfiguration/SystemConfiguration.h>
 #include <ifaddrs.h>
 #include <sys/socket.h>
@@ -2249,19 +2248,21 @@ static int cli(int argc, char** argv)
 			dump << ZT_EOL_S;
 		}
 
-		FSRef fsref;
-		UInt8 path[PATH_MAX];
-		if (FSFindFolder(kUserDomain, kDesktopFolderType, kDontCreateFolder, &fsref) == noErr && FSRefMakePath(&fsref, path, sizeof(path)) == noErr) {}
-		else if (getenv("SUDO_USER")) {
-			snprintf((char*)path, sizeof(path), "/Users/%s/Desktop", getenv("SUDO_USER"));
+		const char* home = getenv("HOME");
+		const char* sudoUser = getenv("SUDO_USER");
+		if (sudoUser) {
+			struct passwd* user = getpwnam(sudoUser);
+			if (user)
+				home = user->pw_dir;
 		}
-		else {
+		char path[PATH_MAX];
+		if (!home || snprintf(path, sizeof(path), "%s/Desktop", home) >= (int)sizeof(path) || access(path, W_OK) != 0) {
 			fprintf(stdout, "%s", dump.str().c_str());
 			return 0;
 		}
 
 		char dumpfile[PATH_MAX];
-		snprintf(dumpfile, sizeof(dumpfile), "%s%szerotier_dump.txt", (char*)path, ZT_PATH_SEPARATOR_S);
+		snprintf(dumpfile, sizeof(dumpfile), "%s%szerotier_dump.txt", path, ZT_PATH_SEPARATOR_S);
 
 		fprintf(stdout, "Writing dump to: %s\n", dumpfile);
 		int fd = open(dumpfile, O_CREAT | O_WRONLY | O_TRUNC, 0664);
