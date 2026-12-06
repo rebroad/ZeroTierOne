@@ -123,6 +123,9 @@
     <ClCompile Include="..\..\node\NetworkConfig.cpp">
       <Filter>Source Files\node</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\node\SecurityMonitor.cpp">
+      <Filter>Source Files\node</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\node\Node.cpp">
       <Filter>Source Files\node</Filter>
     </ClCompile>

@@ -14,11 +14,6 @@
 
 namespace ZeroTier {
 
-static void printKeys (const void* key, const void* value, void* context) {
-  CFShow(key);
-  CFShow(value);
-}
-
 void MacDNSHelper::setDNS(uint64_t nwid, const char *domain, const std::vector<InetAddress> &servers)
 {
     SCDynamicStoreRef ds = SCDynamicStoreCreate(NULL, CFSTR("zerotier"), NULL, NULL);
