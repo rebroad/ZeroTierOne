@@ -15,4 +15,4 @@ The `/stats` endpoint uses the normal authenticated control-plane access policy.
 
 ## Country flags on Termux
 
-The Android CLI build uses Tor's GeoIP range files as its country lookup fallback. It checks `$PREFIX/share/tor/geoip` and `$PREFIX/share/tor/geoip6` when `PREFIX` is set, as it is in Termux. Install the Termux `tor` package (`pkg install tor`) to provide these data files; the Tor service itself does not need to be running.
+The Android NDK CLI build includes MaxMind DB support statically. A Termux-native build links the installed `libmaxminddb` package. Both check for GeoLite2 databases under `$PREFIX/share/GeoIP` and `$PREFIX/var/lib/geoip`; install a current database package to enable country flags. If MaxMind is unavailable or has no result for an address, the CLI falls back to Tor's `$PREFIX/share/tor/geoip` and `geoip6` range files. The Tor service itself does not need to be running.

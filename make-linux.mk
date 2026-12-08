@@ -17,11 +17,13 @@ EXTRA_DEPS?=
 
 # GeoIP in the CLI is optional. Use the system MaxMind DB library when its
 # development package is available; the CLI falls back to Tor's geoip files.
-MMDB_PKG:=$(shell pkg-config --exists libmaxminddb >/dev/null 2>&1 && echo 1 || true)
+MMDB_PKG?=$(shell pkg-config --exists libmaxminddb >/dev/null 2>&1 && echo 1 || true)
 ifeq ($(MMDB_PKG),1)
 	override DEFS+=-DZT_ENABLE_MAXMINDDB=1
-	override INCLUDES+=$(shell pkg-config --cflags libmaxminddb 2>/dev/null)
-	LDLIBS+= $(shell pkg-config --libs libmaxminddb 2>/dev/null)
+	MMDB_CFLAGS?=$(shell pkg-config --cflags libmaxminddb 2>/dev/null)
+	MMDB_LIBS?=$(shell pkg-config --libs libmaxminddb 2>/dev/null)
+	override INCLUDES+=$(MMDB_CFLAGS)
+	override LDLIBS+=$(MMDB_LIBS)
 else
 	override DEFS+=-DZT_NO_MAXMINDDB=1
 endif

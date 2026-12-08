@@ -35,8 +35,8 @@ COMMON_DEFS=(
 COMMON_INC=(
   -I"$ROOT_DIR"
   -I"$ROOT_DIR/ext"
-  -I"$ROOT_DIR/tools/windows-cross/libmaxminddb/include"
-  -I"$ROOT_DIR/tools/windows-cross/libmaxminddb/src"
+  -I"$ROOT_DIR/tools/maxminddb/include"
+  -I"$ROOT_DIR/tools/maxminddb/src"
   -I"$ROOT_DIR/ext/prometheus-cpp-lite-1.0/core/include"
   -I"$ROOT_DIR/ext/prometheus-cpp-lite-1.0/simpleapi/include"
   -I"$ROOT_DIR/ext/opentelemetry-cpp-api-only/include"
@@ -72,8 +72,8 @@ CFLAGS=(
 OBJS=()
 
 MMDB_SRCS=(
-  "tools/windows-cross/libmaxminddb/src/maxminddb.c"
-  "tools/windows-cross/libmaxminddb/src/data-pool.c"
+  "tools/maxminddb/src/maxminddb.c"
+  "tools/maxminddb/src/data-pool.c"
 )
 
 for src in "${MMDB_SRCS[@]}"; do
