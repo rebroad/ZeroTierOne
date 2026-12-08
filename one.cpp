@@ -199,6 +199,8 @@ static LinuxThermalSample readLinuxThermalSample()
 
 struct GeoIpResolver {
 	bool initialized = false;
+	bool torGeoIp4Initialized = false;
+	bool torGeoIp6Initialized = false;
 	bool torGeoIp4Available = false;
 	bool torGeoIp6Available = false;
 #ifdef ZT_HAVE_MAXMINDDB
@@ -426,15 +428,28 @@ struct GeoIpResolver {
 			}
 		}
 #endif
-		// Keep Tor's range files available as a fallback for addresses missing
-		// from the MaxMind database as well as for systems without MaxMind.
+	}
+
+	void initTorGeoIpOnce(const InetAddress& addr)
+	{
+		bool& initialized = addr.isV4() ? torGeoIp4Initialized : torGeoIp6Initialized;
+		if (initialized)
+			return;
+		initialized = true;
+		const char* prefix = getenv("PREFIX");
+		const std::string prefixPath = (prefix && *prefix) ? prefix : "";
+		// Load Tor's range files only when the MaxMind lookup misses. Parsing
+		// these text files is comparatively expensive and usually unnecessary.
+		// Load only the address family being looked up.
 		if (! prefixPath.empty()) {
-			torGeoIp4Available = loadTorGeoIp4((prefixPath + "/share/tor/geoip").c_str());
-			torGeoIp6Available = loadTorGeoIp6((prefixPath + "/share/tor/geoip6").c_str());
+			if (addr.isV4())
+				torGeoIp4Available = loadTorGeoIp4((prefixPath + "/share/tor/geoip").c_str());
+			else
+				torGeoIp6Available = loadTorGeoIp6((prefixPath + "/share/tor/geoip6").c_str());
 		}
-		if (! torGeoIp4Available)
+		if (addr.isV4() && ! torGeoIp4Available)
 			torGeoIp4Available = loadTorGeoIp4("/usr/share/tor/geoip");
-		if (! torGeoIp6Available)
+		if (addr.isV6() && ! torGeoIp6Available)
 			torGeoIp6Available = loadTorGeoIp6("/usr/share/tor/geoip6");
 	}
 
@@ -463,6 +478,7 @@ struct GeoIpResolver {
 			}
 		}
 #endif
+		initTorGeoIpOnce(addr);
 		return lookupTorCountryIso(addr);
 	}
 };
