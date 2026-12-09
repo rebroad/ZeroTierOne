@@ -871,7 +871,7 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 
 	auto displayWidth = [&](const std::string& s) -> int {
 		int w = 0;
-		static constexpr int ZT_SPIDER_EMOJI_WIDTH = 1;
+		static constexpr int ZT_SPIDER_EMOJI_WIDTH = 2;
 		std::vector<uint32_t> cps;
 		for (std::size_t i = 0; i < s.size();) {
 			cps.push_back(nextCodepoint(s, i));
