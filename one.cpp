@@ -1037,7 +1037,7 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 		const char* icon = roleEmoji(row.peerRole);
 		std::string ipCol = row.ipAddress;
 		if (row.peerRole == "overlay") {
-			ipCol = std::string("🕸️  ") + row.ipAddress;
+			ipCol = std::string("🕸️ ") + row.ipAddress;
 		}
 		else if (row.isPrivateIp) {
 			ipCol = std::string("🏠 ") + row.ipAddress;
