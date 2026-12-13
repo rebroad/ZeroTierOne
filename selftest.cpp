@@ -22,9 +22,9 @@
 #include "node/Peer.hpp"
 #include "node/Poly1305.hpp"
 #include "node/RuntimeEnvironment.hpp"
-#include "node/SecurityMonitor.hpp"
 #include "node/SHA512.hpp"
 #include "node/Salsa20.hpp"
+#include "node/SecurityMonitor.hpp"
 #include "node/Utils.hpp"
 #include "osdep/OSUtils.hpp"
 #include "osdep/Phy.hpp"
@@ -1193,63 +1193,22 @@ static int testPacket()
 	return 0;
 }
 
-static void securityMonitorTestStatePut(ZT_Node*,
-							void*,
-							void*,
-							enum ZT_StateObjectType,
-							const uint64_t[2],
-							const void*,
-							int)
+static void securityMonitorTestStatePut(ZT_Node*, void*, void*, enum ZT_StateObjectType, const uint64_t[2], const void*, int)
 {
 }
 
-static int securityMonitorTestStateGet(ZT_Node*,
-							void*,
-							void*,
-							enum ZT_StateObjectType,
-							const uint64_t[2],
-							void*,
-							unsigned int)
-{
-	return -1;
-}
+static int securityMonitorTestStateGet(ZT_Node*, void*, void*, enum ZT_StateObjectType, const uint64_t[2], void*, unsigned int)
+{ return -1; }
 
-static int securityMonitorTestWirePacket(ZT_Node*,
-							  void*,
-							  void*,
-							  int64_t,
-							  const struct sockaddr_storage*,
-							  const void*,
-							  unsigned int,
-							  unsigned int)
-{
-	return 0;
-}
+static int securityMonitorTestWirePacket(ZT_Node*, void*, void*, int64_t, const struct sockaddr_storage*, const void*, unsigned int, unsigned int)
+{ return 0; }
 
-static void securityMonitorTestFrame(ZT_Node*,
-						  void*,
-						  void*,
-						  uint64_t,
-						  void**,
-						  uint64_t,
-						  uint64_t,
-						  unsigned int,
-						  unsigned int,
-						  const void*,
-						  unsigned int)
+static void securityMonitorTestFrame(ZT_Node*, void*, void*, uint64_t, void**, uint64_t, uint64_t, unsigned int, unsigned int, const void*, unsigned int, uint64_t, unsigned int)
 {
 }
 
-static int securityMonitorTestNetworkConfig(ZT_Node*,
-								   void*,
-								   void*,
-								   uint64_t,
-								   void**,
-								   enum ZT_VirtualNetworkConfigOperation,
-								   const ZT_VirtualNetworkConfig*)
-{
-	return 0;
-}
+static int securityMonitorTestNetworkConfig(ZT_Node*, void*, void*, uint64_t, void**, enum ZT_VirtualNetworkConfigOperation, const ZT_VirtualNetworkConfig*)
+{ return 0; }
 
 static void securityMonitorTestEvent(ZT_Node*, void*, void*, enum ZT_Event, const void*)
 {
@@ -1274,30 +1233,20 @@ static int testSecurityMonitorThreatWindow()
 	const Address sourceZT(0x123456789aULL);
 	for (uint64_t i = 0; i < 50; ++i) {
 		node._now = 1000 + (int64_t)i * 1000;
-		monitor->recordSecurityEvent(nullptr,
-							  sourceIP,
-							  sourceZT,
-							  SecurityMonitor::SEC_EXCESSIVE_ECHO,
-							  "test ECHO rate limit");
+		monitor->recordSecurityEvent(nullptr, sourceIP, sourceZT, SecurityMonitor::SEC_EXCESSIVE_ECHO, "test ECHO rate limit");
 	}
 
 	const SecurityMonitor::IPStats* stats = monitor->getIPStats(sourceIP);
-	if ((! stats) || (stats->rateLimitViolations != 50) || (stats->protocolViolations != 0)
-		|| (monitor->getThreatLevel(sourceIP) != SecurityMonitor::THREAT_MEDIUM)) {
+	if ((! stats) || (stats->rateLimitViolations != 50) || (stats->protocolViolations != 0) || (monitor->getThreatLevel(sourceIP) != SecurityMonitor::THREAT_MEDIUM)) {
 		std::cout << "FAIL" << std::endl;
 		return -1;
 	}
 
 	// After the rolling window and its five-minute bucket allowance, only the new event should score.
 	node._now = 1000 + (int64_t)65 * 60 * 1000;
-	monitor->recordSecurityEvent(nullptr,
-						  sourceIP,
-						  sourceZT,
-						  SecurityMonitor::SEC_EXCESSIVE_ECHO,
-						  "test ECHO rate limit after expiry");
+	monitor->recordSecurityEvent(nullptr, sourceIP, sourceZT, SecurityMonitor::SEC_EXCESSIVE_ECHO, "test ECHO rate limit after expiry");
 	stats = monitor->getIPStats(sourceIP);
-	if ((! stats) || (stats->rateLimitViolations != 51) || (stats->protocolViolations != 0)
-		|| (monitor->getThreatLevel(sourceIP) != SecurityMonitor::THREAT_LOW)) {
+	if ((! stats) || (stats->rateLimitViolations != 51) || (stats->protocolViolations != 0) || (monitor->getThreatLevel(sourceIP) != SecurityMonitor::THREAT_LOW)) {
 		std::cout << "FAIL" << std::endl;
 		return -1;
 	}
@@ -1575,9 +1524,7 @@ struct TestPhyHandlers;
 static Phy<TestPhyHandlers*>* testPhyInstance = (Phy<TestPhyHandlers*>*)0;
 struct TestPhyHandlers {
 	inline void phyOnDatagram(PhySocket* sock, void** uptr, const struct sockaddr* localAddr, const struct sockaddr* from, void* data, unsigned long len)
-	{
-		++phyTestUdpPacketCount;
-	}
+	{ ++phyTestUdpPacketCount; }
 
 	inline void phyOnTcpConnect(PhySocket* sock, void** uptr, bool success)
 	{
@@ -1602,9 +1549,7 @@ struct TestPhyHandlers {
 	}
 
 	inline void phyOnTcpData(PhySocket* sock, void** uptr, void* data, unsigned long len)
-	{
-		phyTestTcpByteCount += len;
-	}
+	{ phyTestTcpByteCount += len; }
 
 	inline void phyOnTcpWritable(PhySocket* sock, void** uptr)
 	{

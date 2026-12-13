@@ -36,15 +36,17 @@ void PacketMultiplexer::putFrame(void* tPtr,
 								 unsigned int vlanId,
 								 const void* data,
 								 unsigned int len,
-								 unsigned int flowId)
+								 unsigned int flowId,
+								 uint64_t authenticatedPeerNodeId,
+								 unsigned int authenticatedPeerHops)
 {
 #if defined(__APPLE__) || defined(__OpenBSD__) || defined(__NetBSD__) || defined(__WINDOWS__)
-	RR->node->putFrame(tPtr, nwid, nuptr, source, dest, etherType, vlanId, (const void*)data, len);
+	RR->node->putFrame(tPtr, nwid, nuptr, source, dest, etherType, vlanId, (const void*)data, len, authenticatedPeerNodeId, authenticatedPeerHops);
 	return;
 #endif
 
 	if (! _enabled) {
-		RR->node->putFrame(tPtr, nwid, nuptr, source, dest, etherType, vlanId, (const void*)data, len);
+		RR->node->putFrame(tPtr, nwid, nuptr, source, dest, etherType, vlanId, (const void*)data, len, authenticatedPeerNodeId, authenticatedPeerHops);
 		return;
 	}
 
@@ -68,6 +70,8 @@ void PacketMultiplexer::putFrame(void* tPtr,
 	packet->vlanId = vlanId;
 	packet->len = len;
 	packet->flowId = flowId;
+	packet->authenticatedPeerNodeId = authenticatedPeerNodeId;
+	packet->authenticatedPeerHops = authenticatedPeerHops;
 	memcpy(packet->data, data, len);
 
 	int bucket = flowId % _concurrency;
@@ -91,7 +95,7 @@ void PacketMultiplexer::setUpPostDecodeReceiveThreads(unsigned int concurrency, 
 	for (unsigned int i = 0; i < _concurrency; ++i) {
 		_rxThreads.push_back(std::thread([this, i, cpuPinningEnabled]() {
 			fprintf(stderr, "Created post-decode packet ingestion thread %d\n", i);
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__) && ! defined(__ANDROID__)
 			if (cpuPinningEnabled) {
 				const unsigned int cpuCount = std::max(1u, std::thread::hardware_concurrency());
 				const int pinCore = static_cast<int>(i % cpuCount);
@@ -121,8 +125,7 @@ void PacketMultiplexer::setUpPostDecodeReceiveThreads(unsigned int concurrency, 
 				MAC sourceMac = MAC(packet->source);
 				MAC destMac = MAC(packet->dest);
 
-				RR->node->putFrame(packet->tPtr, packet->nwid, packet->nuptr, sourceMac, destMac, packet->etherType, 0,
-								   (const void*)packet->data, packet->len);
+				RR->node->putFrame(packet->tPtr, packet->nwid, packet->nuptr, sourceMac, destMac, packet->etherType, 0, (const void*)packet->data, packet->len, packet->authenticatedPeerNodeId, packet->authenticatedPeerHops);
 				{
 					Mutex::Lock l(_rxPacketVector_m);
 					_rxPacketVector.push_back(packet);

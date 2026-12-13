@@ -22,10 +22,10 @@
 #include "RuntimeEnvironment.hpp"
 #include "SelfAwareness.hpp"
 
-#include <stdio.h>
-#include <stdlib.h>
 #include <map>
 #include <set>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string>
 #include <vector>
 
@@ -44,11 +44,7 @@ class World;
  */
 class Node : public NetworkController::Sender {
   public:
-	Node(void* uptr,
-		 void* tptr,
-		 const struct ZT_Node_Config* config,
-		 const struct ZT_Node_Callbacks* callbacks,
-		 int64_t now);
+	Node(void* uptr, void* tptr, const struct ZT_Node_Config* config, const struct ZT_Node_Callbacks* callbacks, int64_t now);
 	virtual ~Node();
 
 	// Get rid of alignment warnings on 32-bit Windows and possibly improve performance
@@ -69,7 +65,8 @@ class Node : public NetworkController::Sender {
 									unsigned int packetLength,
 									volatile int64_t* nextBackgroundTaskDeadline,
 									Address* sourcePeerZtAddr = nullptr,
-									unsigned int localPort = 0);
+									unsigned int localPort = 0,
+									unsigned int* sourcePeerHops = nullptr);
 	ZT_ResultCode processVirtualNetworkFrame(void* tptr,
 											 int64_t now,
 											 uint64_t nwid,
@@ -92,9 +89,8 @@ class Node : public NetworkController::Sender {
 	ZT_PeerList* peers() const;
 	ZT_VirtualNetworkConfig* networkConfig(uint64_t nwid) const;
 	ZT_VirtualNetworkList* networks() const;
-	void recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming, unsigned int packetBytes = 0);
-	std::string statsJson(unsigned int primaryPort, unsigned int secondaryPort, unsigned int tertiaryPort,
-					   const std::vector<unsigned int>& actualBoundPorts) const;
+	void recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming, unsigned int packetBytes = 0, unsigned int observedHops = 0);
+	std::string statsJson(unsigned int primaryPort, unsigned int secondaryPort, unsigned int tertiaryPort, const std::vector<unsigned int>& actualBoundPorts) const;
 	static bool isManagedAddressAllowed(const InetAddress& target, bool allowManaged, bool allowGlobal, bool allowDefault);
 	void freeQueryResult(void* qr);
 	int addLocalInterfaceAddress(const struct sockaddr_storage* addr);
@@ -107,17 +103,8 @@ class Node : public NetworkController::Sender {
 	inline int64_t now() const
 	{ return _now; }
 
-	inline bool putPacket(void* tPtr,
-						  const int64_t localSocket,
-						  const InetAddress& addr,
-						  const void* data,
-						  unsigned int len,
-						  unsigned int ttl = 0)
-	{
-		return (_cb.wirePacketSendFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, localSocket,
-										   reinterpret_cast<const struct sockaddr_storage*>(&addr), data, len, ttl)
-				== 0);
-	}
+	inline bool putPacket(void* tPtr, const int64_t localSocket, const InetAddress& addr, const void* data, unsigned int len, unsigned int ttl = 0)
+	{ return (_cb.wirePacketSendFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, localSocket, reinterpret_cast<const struct sockaddr_storage*>(&addr), data, len, ttl) == 0); }
 
 	inline void putFrame(void* tPtr,
 						 uint64_t nwid,
@@ -127,11 +114,12 @@ class Node : public NetworkController::Sender {
 						 unsigned int etherType,
 						 unsigned int vlanId,
 						 const void* data,
-						 unsigned int len)
+						 unsigned int len,
+						 uint64_t authenticatedPeerNodeId = 0,
+						 unsigned int authenticatedPeerHops = 0)
 	{
 		observeOverlayAddressPairs(nwid, source, dest, etherType, data, len, true);
-		_cb.virtualNetworkFrameFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, nwid, nuptr, source.toInt(),
-										dest.toInt(), etherType, vlanId, data, len);
+		_cb.virtualNetworkFrameFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, nwid, nuptr, source.toInt(), dest.toInt(), etherType, vlanId, data, len, authenticatedPeerNodeId, authenticatedPeerHops);
 	}
 
 	inline SharedPtr<Network> network(uint64_t nwid) const
@@ -154,8 +142,7 @@ class Node : public NetworkController::Sender {
 	{
 		std::vector<SharedPtr<Network> > nw;
 		Mutex::Lock _l(_networks_m);
-		Hashtable<uint64_t, SharedPtr<Network> >::Iterator i(
-			*const_cast<Hashtable<uint64_t, SharedPtr<Network> >*>(&_networks));
+		Hashtable<uint64_t, SharedPtr<Network> >::Iterator i(*const_cast<Hashtable<uint64_t, SharedPtr<Network> >*>(&_networks));
 		uint64_t* k = (uint64_t*)0;
 		SharedPtr<Network>* v = (SharedPtr<Network>*)0;
 		while (i.next(k, v)) {
@@ -173,47 +160,25 @@ class Node : public NetworkController::Sender {
 	inline void postEvent(void* tPtr, ZT_Event ev, const void* md = (const void*)0)
 	{ _cb.eventCallback(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, ev, md); }
 
-	inline int configureVirtualNetworkPort(void* tPtr,
-										   uint64_t nwid,
-										   void** nuptr,
-										   ZT_VirtualNetworkConfigOperation op,
-										   const ZT_VirtualNetworkConfig* nc)
+	inline int configureVirtualNetworkPort(void* tPtr, uint64_t nwid, void** nuptr, ZT_VirtualNetworkConfigOperation op, const ZT_VirtualNetworkConfig* nc)
 	{ return _cb.virtualNetworkConfigFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, nwid, nuptr, op, nc); }
 
 	inline bool online() const
 	{ return _online; }
 
-	inline int stateObjectGet(void* const tPtr,
-							  ZT_StateObjectType type,
-							  const uint64_t id[2],
-							  void* const data,
-							  const unsigned int maxlen)
+	inline int stateObjectGet(void* const tPtr, ZT_StateObjectType type, const uint64_t id[2], void* const data, const unsigned int maxlen)
 	{ return _cb.stateGetFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, type, id, data, maxlen); }
-	inline void stateObjectPut(void* const tPtr,
-							   ZT_StateObjectType type,
-							   const uint64_t id[2],
-							   const void* const data,
-							   const unsigned int len)
+	inline void stateObjectPut(void* const tPtr, ZT_StateObjectType type, const uint64_t id[2], const void* const data, const unsigned int len)
 	{ _cb.statePutFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, type, id, data, (int)len); }
 	inline void stateObjectDelete(void* const tPtr, ZT_StateObjectType type, const uint64_t id[2])
 	{ _cb.statePutFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, type, id, (const void*)0, -1); }
 
-	bool shouldUsePathForZeroTierTraffic(void* tPtr,
-										 const Address& ztaddr,
-										 const int64_t localSocket,
-										 const InetAddress& remoteAddress);
+	bool shouldUsePathForZeroTierTraffic(void* tPtr, const Address& ztaddr, const int64_t localSocket, const InetAddress& remoteAddress);
 	inline bool externalPathLookup(void* tPtr, const Address& ztaddr, int family, InetAddress& addr)
-	{
-		return ((_cb.pathLookupFunction)
-					? (_cb.pathLookupFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, ztaddr.toInt(), family,
-											  reinterpret_cast<struct sockaddr_storage*>(&addr))
-					   != 0)
-					: false);
-	}
+	{ return ((_cb.pathLookupFunction) ? (_cb.pathLookupFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, ztaddr.toInt(), family, reinterpret_cast<struct sockaddr_storage*>(&addr)) != 0) : false); }
 
 	uint64_t prng();
-	ZT_ResultCode setPhysicalPathConfiguration(const struct sockaddr_storage* pathNetwork,
-											   const ZT_PhysicalPathConfiguration* pathConfig);
+	ZT_ResultCode setPhysicalPathConfiguration(const struct sockaddr_storage* pathNetwork, const ZT_PhysicalPathConfiguration* pathConfig);
 
 	World planet() const;
 	std::vector<World> moons() const;
@@ -242,8 +207,7 @@ class Node : public NetworkController::Sender {
 	{
 		const unsigned long pid2 = (unsigned long)(packetId >> 32);
 		const unsigned long bucket = (unsigned long)(pid2 & ZT_EXPECTING_REPLIES_BUCKET_MASK1);
-		_expectingRepliesTo[bucket][_expectingRepliesToBucketPtr[bucket]++ & ZT_EXPECTING_REPLIES_BUCKET_MASK2] =
-			(uint32_t)pid2;
+		_expectingRepliesTo[bucket][_expectingRepliesToBucketPtr[bucket]++ & ZT_EXPECTING_REPLIES_BUCKET_MASK2] = (uint32_t)pid2;
 	}
 
 	/**
@@ -285,18 +249,9 @@ class Node : public NetworkController::Sender {
 		return false;
 	}
 
-	virtual void ncSendConfig(uint64_t nwid,
-							  uint64_t requestPacketId,
-							  const Address& destination,
-							  const NetworkConfig& nc,
-							  bool sendLegacyFormatConfig);
+	virtual void ncSendConfig(uint64_t nwid, uint64_t requestPacketId, const Address& destination, const NetworkConfig& nc, bool sendLegacyFormatConfig);
 	virtual void ncSendRevocation(const Address& destination, const Revocation& rev);
-	virtual void ncSendError(uint64_t nwid,
-							 uint64_t requestPacketId,
-							 const Address& destination,
-							 NetworkController::ErrorCode errorCode,
-							 const void* errorData,
-							 unsigned int errorDataSize);
+	virtual void ncSendError(uint64_t nwid, uint64_t requestPacketId, const Address& destination, NetworkController::ErrorCode errorCode, const void* errorData, unsigned int errorDataSize);
 
 	inline const Address& remoteTraceTarget() const
 	{ return _remoteTraceTarget; }
@@ -392,14 +347,18 @@ class Node : public NetworkController::Sender {
 		uint64_t bytesOutgoing;
 		uint64_t packetsIncoming;
 		uint64_t packetsOutgoing;
-		OverlayPairObservation() : lastSeen(0), bytesIncoming(0), bytesOutgoing(0), packetsIncoming(0), packetsOutgoing(0) {}
+		OverlayPairObservation() : lastSeen(0), bytesIncoming(0), bytesOutgoing(0), packetsIncoming(0), packetsOutgoing(0)
+		{
+		}
 	};
 	std::map<std::pair<uint64_t, std::pair<Address, InetAddress> >, OverlayPairObservation> _overlayPairStats;
 	Mutex _overlayPairStats_m;
 	struct OverlayNetworkStats {
 		uint64_t incoming;
 		uint64_t outgoing;
-		OverlayNetworkStats() : incoming(0), outgoing(0) {}
+		OverlayNetworkStats() : incoming(0), outgoing(0)
+		{
+		}
 	};
 	std::map<uint64_t, OverlayNetworkStats> _overlayNetworkStats;
 	OverlayNetworkStats _overlayOtherStats;
@@ -411,7 +370,11 @@ class Node : public NetworkController::Sender {
 		uint64_t lastSeen;
 		uint64_t bytesIncoming;
 		uint64_t bytesOutgoing;
-		PeerPortStats() : lastSeen(0), bytesIncoming(0), bytesOutgoing(0) {}
+		uint64_t directPacketsIncoming;
+		uint64_t relayedPacketsIncoming;
+		PeerPortStats() : lastSeen(0), bytesIncoming(0), bytesOutgoing(0), directPacketsIncoming(0), relayedPacketsIncoming(0)
+		{
+		}
 	};
 	std::map<std::pair<Address, InetAddress>, PeerPortStats> _peerPortStats;
 	mutable Mutex _peerPortStats_m;

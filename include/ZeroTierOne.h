@@ -1526,34 +1526,34 @@ typedef void ZT_Node;
  * on failure, and this results in the network being placed into the
  * PORT_ERROR state.
  */
-typedef int (*ZT_VirtualNetworkConfigFunction)(
-	ZT_Node*,							   /* Node */
-	void*,								   /* User ptr */
-	void*,								   /* Thread ptr */
-	uint64_t,							   /* Network ID */
-	void**,								   /* Modifiable network user PTR */
-	enum ZT_VirtualNetworkConfigOperation, /* Config operation */
-	const ZT_VirtualNetworkConfig*);	   /* Network configuration */
+typedef int (*ZT_VirtualNetworkConfigFunction)(ZT_Node*,							  /* Node */
+											   void*,								  /* User ptr */
+											   void*,								  /* Thread ptr */
+											   uint64_t,							  /* Network ID */
+											   void**,								  /* Modifiable network user PTR */
+											   enum ZT_VirtualNetworkConfigOperation, /* Config operation */
+											   const ZT_VirtualNetworkConfig*);		  /* Network configuration */
 
 /**
  * Function to send a frame out to a virtual network port
  *
  * Parameters: (1) node, (2) user ptr, (3) network ID, (4) source MAC,
  * (5) destination MAC, (6) ethertype, (7) VLAN ID, (8) frame data,
- * (9) frame length.
+ * (9) frame length, (10) authenticated origin NodeID, (11) observed ZeroTier hop count.
  */
-typedef void (*ZT_VirtualNetworkFrameFunction)(
-	ZT_Node*,	   /* Node */
-	void*,		   /* User ptr */
-	void*,		   /* Thread ptr */
-	uint64_t,	   /* Network ID */
-	void**,		   /* Modifiable network user PTR */
-	uint64_t,	   /* Source MAC */
-	uint64_t,	   /* Destination MAC */
-	unsigned int,  /* Ethernet type */
-	unsigned int,  /* VLAN ID (0 for none) */
-	const void*,   /* Frame data */
-	unsigned int); /* Frame length */
+typedef void (*ZT_VirtualNetworkFrameFunction)(ZT_Node*,	  /* Node */
+											   void*,		  /* User ptr */
+											   void*,		  /* Thread ptr */
+											   uint64_t,	  /* Network ID */
+											   void**,		  /* Modifiable network user PTR */
+											   uint64_t,	  /* Source MAC */
+											   uint64_t,	  /* Destination MAC */
+											   unsigned int,  /* Ethernet type */
+											   unsigned int,  /* VLAN ID (0 for none) */
+											   const void*,	  /* Frame data */
+											   unsigned int,  /* Frame length */
+											   uint64_t,	  /* Authenticated origin NodeID, or zero when unavailable */
+											   unsigned int); /* Observed hop count; meaningful when authenticated origin NodeID is non-zero */
 
 /**
  * Callback for events
@@ -1564,12 +1564,11 @@ typedef void (*ZT_VirtualNetworkFrameFunction)(
  * whether it is present at all) is event type dependent. See the comments
  * in the definition of ZT_Event.
  */
-typedef void (*ZT_EventCallback)(
-	ZT_Node*,	   /* Node */
-	void*,		   /* User ptr */
-	void*,		   /* Thread ptr */
-	enum ZT_Event, /* Event type */
-	const void*);  /* Event payload (if applicable) */
+typedef void (*ZT_EventCallback)(ZT_Node*,		/* Node */
+								 void*,			/* User ptr */
+								 void*,			/* Thread ptr */
+								 enum ZT_Event, /* Event type */
+								 const void*);	/* Event payload (if applicable) */
 
 /**
  * Callback for storing and/or publishing state information
@@ -1580,14 +1579,13 @@ typedef void (*ZT_EventCallback)(
  * An object of length -1 is sent to indicate that an object should be
  * deleted.
  */
-typedef void (*ZT_StatePutFunction)(
-	ZT_Node*,				 /* Node */
-	void*,					 /* User ptr */
-	void*,					 /* Thread ptr */
-	enum ZT_StateObjectType, /* State object type */
-	const uint64_t[2],		 /* State object ID (if applicable) */
-	const void*,			 /* State object data */
-	int);					 /* Length of data or -1 to delete */
+typedef void (*ZT_StatePutFunction)(ZT_Node*,				 /* Node */
+									void*,					 /* User ptr */
+									void*,					 /* Thread ptr */
+									enum ZT_StateObjectType, /* State object type */
+									const uint64_t[2],		 /* State object ID (if applicable) */
+									const void*,			 /* State object data */
+									int);					 /* Length of data or -1 to delete */
 
 /**
  * Callback for retrieving stored state information
@@ -1596,14 +1594,13 @@ typedef void (*ZT_StatePutFunction)(
  * buffer or -1 if the state object was not found or the buffer was too
  * small to store it.
  */
-typedef int (*ZT_StateGetFunction)(
-	ZT_Node*,				 /* Node */
-	void*,					 /* User ptr */
-	void*,					 /* Thread ptr */
-	enum ZT_StateObjectType, /* State object type */
-	const uint64_t[2],		 /* State object ID (if applicable) */
-	void*,					 /* Buffer to store state object data */
-	unsigned int);			 /* Length of data buffer in bytes */
+typedef int (*ZT_StateGetFunction)(ZT_Node*,				/* Node */
+								   void*,					/* User ptr */
+								   void*,					/* Thread ptr */
+								   enum ZT_StateObjectType, /* State object type */
+								   const uint64_t[2],		/* State object ID (if applicable) */
+								   void*,					/* Buffer to store state object data */
+								   unsigned int);			/* Length of data buffer in bytes */
 
 /**
  * Function to send a ZeroTier packet out over the physical wire (L2/L3)
@@ -1629,15 +1626,14 @@ typedef int (*ZT_StateGetFunction)(
  * on failure. Note that success does not (of course) guarantee packet
  * delivery. It only means that the packet appears to have been sent.
  */
-typedef int (*ZT_WirePacketSendFunction)(
-	ZT_Node*,						/* Node */
-	void*,							/* User ptr */
-	void*,							/* Thread ptr */
-	int64_t,						/* Local socket */
-	const struct sockaddr_storage*, /* Remote address */
-	const void*,					/* Packet data */
-	unsigned int,					/* Packet length */
-	unsigned int);					/* TTL or 0 to use default */
+typedef int (*ZT_WirePacketSendFunction)(ZT_Node*,						 /* Node */
+										 void*,							 /* User ptr */
+										 void*,							 /* Thread ptr */
+										 int64_t,						 /* Local socket */
+										 const struct sockaddr_storage*, /* Remote address */
+										 const void*,					 /* Packet data */
+										 unsigned int,					 /* Packet length */
+										 unsigned int);					 /* TTL or 0 to use default */
 
 /**
  * Function to check whether a path should be used for ZeroTier traffic
@@ -1660,13 +1656,12 @@ typedef int (*ZT_WirePacketSendFunction)(
  * addresses will not result in ZeroTier traffic being sent over a ZeroTier
  * interface (recursion).
  */
-typedef int (*ZT_PathCheckFunction)(
-	ZT_Node*,						 /* Node */
-	void*,							 /* User ptr */
-	void*,							 /* Thread ptr */
-	uint64_t,						 /* ZeroTier address */
-	int64_t,						 /* Local socket or -1 if unknown */
-	const struct sockaddr_storage*); /* Remote address */
+typedef int (*ZT_PathCheckFunction)(ZT_Node*,						 /* Node */
+									void*,							 /* User ptr */
+									void*,							 /* Thread ptr */
+									uint64_t,						 /* ZeroTier address */
+									int64_t,						 /* Local socket or -1 if unknown */
+									const struct sockaddr_storage*); /* Remote address */
 
 /**
  * Function to get physical addresses for ZeroTier peers
@@ -1683,13 +1678,12 @@ typedef int (*ZT_PathCheckFunction)(
  * return a nonzero (true) value if the result buffer has been filled
  * with an address.
  */
-typedef int (*ZT_PathLookupFunction)(
-	ZT_Node*,				   /* Node */
-	void*,					   /* User ptr */
-	void*,					   /* Thread ptr */
-	uint64_t,				   /* ZeroTier address (40 bits) */
-	int,					   /* Desired ss_family or -1 for any */
-	struct sockaddr_storage*); /* Result buffer */
+typedef int (*ZT_PathLookupFunction)(ZT_Node*,					/* Node */
+									 void*,						/* User ptr */
+									 void*,						/* Thread ptr */
+									 uint64_t,					/* ZeroTier address (40 bits) */
+									 int,						/* Desired ss_family or -1 for any */
+									 struct sockaddr_storage*); /* Result buffer */
 
 /****************************************************************************/
 /* C Node API                                                               */
@@ -1817,8 +1811,15 @@ ZT_SDK_API enum ZT_ResultCode
 ZT_Node_processWirePacket(ZT_Node* node, void* tptr, int64_t now, int64_t localSocket, const struct sockaddr_storage* remoteAddress, const void* packetData, unsigned int packetLength, volatile int64_t* nextBackgroundTaskDeadline);
 
 /** Process a packet received from the physical wire and record its local UDP port for peer stats. */
-ZT_SDK_API enum ZT_ResultCode
-ZT_Node_processWirePacketWithPort(ZT_Node* node, void* tptr, int64_t now, int64_t localSocket, const struct sockaddr_storage* remoteAddress, const void* packetData, unsigned int packetLength, volatile int64_t* nextBackgroundTaskDeadline, unsigned int localPort);
+ZT_SDK_API enum ZT_ResultCode ZT_Node_processWirePacketWithPort(ZT_Node* node,
+																void* tptr,
+																int64_t now,
+																int64_t localSocket,
+																const struct sockaddr_storage* remoteAddress,
+																const void* packetData,
+																unsigned int packetLength,
+																volatile int64_t* nextBackgroundTaskDeadline,
+																unsigned int localPort);
 
 /**
  * Process a frame from a virtual network port (tap)
@@ -1836,18 +1837,17 @@ ZT_Node_processWirePacketWithPort(ZT_Node* node, void* tptr, int64_t now, int64_
  * @param nextBackgroundTaskDeadline Value/result: set to deadline for next call to processBackgroundTasks()
  * @return OK (0) or error code if a fatal error condition has occurred
  */
-ZT_SDK_API enum ZT_ResultCode ZT_Node_processVirtualNetworkFrame(
-	ZT_Node* node,
-	void* tptr,
-	int64_t now,
-	uint64_t nwid,
-	uint64_t sourceMac,
-	uint64_t destMac,
-	unsigned int etherType,
-	unsigned int vlanId,
-	const void* frameData,
-	unsigned int frameLength,
-	volatile int64_t* nextBackgroundTaskDeadline);
+ZT_SDK_API enum ZT_ResultCode ZT_Node_processVirtualNetworkFrame(ZT_Node* node,
+																 void* tptr,
+																 int64_t now,
+																 uint64_t nwid,
+																 uint64_t sourceMac,
+																 uint64_t destMac,
+																 unsigned int etherType,
+																 unsigned int vlanId,
+																 const void* frameData,
+																 unsigned int frameLength,
+																 volatile int64_t* nextBackgroundTaskDeadline);
 
 /**
  * Perform periodic background operations

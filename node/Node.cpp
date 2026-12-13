@@ -8,6 +8,8 @@
 
 #include "Node.hpp"
 
+#include "../ext/nlohmann/json.hpp"
+#include "../osdep/OSUtils.hpp"
 #include "../version.h"
 #include "Address.hpp"
 #include "Constants.hpp"
@@ -26,15 +28,13 @@
 #include "Switch.hpp"
 #include "Topology.hpp"
 #include "Trace.hpp"
-#include "../ext/nlohmann/json.hpp"
-#include "../osdep/OSUtils.hpp"
 
+#include <set>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <set>
 
 // FIXME: remove this suppression and actually fix warnings
 #ifdef __GNUC__
@@ -47,11 +47,7 @@ namespace ZeroTier {
 /* Public Node interface (C++, exposed via CAPI bindings)                   */
 /****************************************************************************/
 
-Node::Node(void* uptr,
-		   void* tptr,
-		   const struct ZT_Node_Config* config,
-		   const struct ZT_Node_Callbacks* callbacks,
-		   int64_t now)
+Node::Node(void* uptr, void* tptr, const struct ZT_Node_Config* config, const struct ZT_Node_Callbacks* callbacks, int64_t now)
 	: _RR(this)
 	, RR(&_RR)
 	, _uPtr(uptr)
@@ -106,10 +102,8 @@ Node::Node(void* uptr,
 		RR->identity.toString(true, RR->secretIdentityStr);
 		idtmp[0] = RR->identity.address().toInt();
 		idtmp[1] = 0;
-		stateObjectPut(tptr, ZT_STATE_OBJECT_IDENTITY_SECRET, idtmp, RR->secretIdentityStr,
-					   (unsigned int)strlen(RR->secretIdentityStr));
-		stateObjectPut(tptr, ZT_STATE_OBJECT_IDENTITY_PUBLIC, idtmp, RR->publicIdentityStr,
-					   (unsigned int)strlen(RR->publicIdentityStr));
+		stateObjectPut(tptr, ZT_STATE_OBJECT_IDENTITY_SECRET, idtmp, RR->secretIdentityStr, (unsigned int)strlen(RR->secretIdentityStr));
+		stateObjectPut(tptr, ZT_STATE_OBJECT_IDENTITY_PUBLIC, idtmp, RR->publicIdentityStr, (unsigned int)strlen(RR->publicIdentityStr));
 	}
 	else {
 		idtmp[0] = RR->identity.address().toInt();
@@ -117,8 +111,7 @@ Node::Node(void* uptr,
 		n = stateObjectGet(tptr, ZT_STATE_OBJECT_IDENTITY_PUBLIC, idtmp, tmp, sizeof(tmp) - 1);
 		if ((n > 0) && (n < (int)sizeof(RR->publicIdentityStr)) && (n < (int)sizeof(tmp))) {
 			if (memcmp(tmp, RR->publicIdentityStr, n)) {
-				stateObjectPut(tptr, ZT_STATE_OBJECT_IDENTITY_PUBLIC, idtmp, RR->publicIdentityStr,
-							   (unsigned int)strlen(RR->publicIdentityStr));
+				stateObjectPut(tptr, ZT_STATE_OBJECT_IDENTITY_PUBLIC, idtmp, RR->publicIdentityStr, (unsigned int)strlen(RR->publicIdentityStr));
 			}
 		}
 	}
@@ -127,19 +120,12 @@ Node::Node(void* uptr,
 	try {
 		const unsigned long ts = sizeof(Trace) + (((sizeof(Trace) & 0xf) != 0) ? (16 - (sizeof(Trace) & 0xf)) : 0);
 		const unsigned long sws = sizeof(Switch) + (((sizeof(Switch) & 0xf) != 0) ? (16 - (sizeof(Switch) & 0xf)) : 0);
-		const unsigned long mcs =
-			sizeof(Multicaster) + (((sizeof(Multicaster) & 0xf) != 0) ? (16 - (sizeof(Multicaster) & 0xf)) : 0);
-		const unsigned long topologys =
-			sizeof(Topology) + (((sizeof(Topology) & 0xf) != 0) ? (16 - (sizeof(Topology) & 0xf)) : 0);
-		const unsigned long sas =
-			sizeof(SelfAwareness) + (((sizeof(SelfAwareness) & 0xf) != 0) ? (16 - (sizeof(SelfAwareness) & 0xf)) : 0);
+		const unsigned long mcs = sizeof(Multicaster) + (((sizeof(Multicaster) & 0xf) != 0) ? (16 - (sizeof(Multicaster) & 0xf)) : 0);
+		const unsigned long topologys = sizeof(Topology) + (((sizeof(Topology) & 0xf) != 0) ? (16 - (sizeof(Topology) & 0xf)) : 0);
+		const unsigned long sas = sizeof(SelfAwareness) + (((sizeof(SelfAwareness) & 0xf) != 0) ? (16 - (sizeof(SelfAwareness) & 0xf)) : 0);
 		const unsigned long bcs = sizeof(Bond) + (((sizeof(Bond) & 0xf) != 0) ? (16 - (sizeof(Bond) & 0xf)) : 0);
-		const unsigned long pms =
-			sizeof(PacketMultiplexer)
-			+ (((sizeof(PacketMultiplexer) & 0xf) != 0) ? (16 - (sizeof(PacketMultiplexer) & 0xf)) : 0);
-		const unsigned long sms =
-			sizeof(SecurityMonitor)
-			+ (((sizeof(SecurityMonitor) & 0xf) != 0) ? (16 - (sizeof(SecurityMonitor) & 0xf)) : 0);
+		const unsigned long pms = sizeof(PacketMultiplexer) + (((sizeof(PacketMultiplexer) & 0xf) != 0) ? (16 - (sizeof(PacketMultiplexer) & 0xf)) : 0);
+		const unsigned long sms = sizeof(SecurityMonitor) + (((sizeof(SecurityMonitor) & 0xf) != 0) ? (16 - (sizeof(SecurityMonitor) & 0xf)) : 0);
 
 		m = reinterpret_cast<char*>(::malloc(16 + ts + sws + mcs + topologys + sas + bcs + pms + sms));
 		if (! m) {
@@ -240,14 +226,15 @@ ZT_ResultCode Node::processWirePacket(void* tptr,
 									  unsigned int packetLength,
 									  volatile int64_t* nextBackgroundTaskDeadline,
 									  Address* sourcePeerZtAddr,
-									  unsigned int localPort)
+									  unsigned int localPort,
+									  unsigned int* sourcePeerHops)
 {
 	_now = now;
 
-	// Process packet and get authenticated peer address if available
+	// Process packet and get authenticated peer identity and observed hop count if available.
 	Address authenticatedZtAddr;
-	RR->sw->onRemotePacket(tptr, localSocket, *(reinterpret_cast<const InetAddress*>(remoteIpAddr)), packetData,
-						   packetLength, localPort, &authenticatedZtAddr);
+	unsigned int authenticatedHops = 0;
+	RR->sw->onRemotePacket(tptr, localSocket, *(reinterpret_cast<const InetAddress*>(remoteIpAddr)), packetData, packetLength, localPort, &authenticatedZtAddr, &authenticatedHops);
 
 	// Return source peer address only when authentication has succeeded.
 	// If we don't have an authenticated identity, leave it null/unknown.
@@ -260,21 +247,23 @@ ZT_ResultCode Node::processWirePacket(void* tptr,
 		}
 	}	// TODO: add an explicit out flag (e.g. sourcePeerAuthenticated) so callers can distinguish "unknown" from
 		// "known non-zero".
+	if (sourcePeerHops) {
+		*sourcePeerHops = authenticatedZtAddr ? authenticatedHops : 0;
+	}
 	if (authenticatedZtAddr && localPort) {
-		recordPeerPort(now, authenticatedZtAddr, InetAddress(remoteIpAddr), localPort, true, packetLength);
+		recordPeerPort(now, authenticatedZtAddr, InetAddress(remoteIpAddr), localPort, true, packetLength, authenticatedHops);
 	}
 
 	return ZT_RESULT_OK;
 }
 
-void Node::recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming, unsigned int packetBytes)
+void Node::recordPeerPort(int64_t now, const Address& peer, const InetAddress& remote, unsigned int localPort, bool incoming, unsigned int packetBytes, unsigned int observedHops)
 {
 	if ((! peer) || (! remote) || (! localPort))
 		return;
 	const std::pair<Address, InetAddress> ipKey(peer, remote.ipOnly());
 	const std::pair<Address, InetAddress> endpointKey(peer, remote);
-	auto update = [&](std::map<std::pair<Address, InetAddress>, PeerPortStats>& stats,
-				  const std::pair<Address, InetAddress>& key, size_t maxEntries) {
+	auto update = [&](std::map<std::pair<Address, InetAddress>, PeerPortStats>& stats, const std::pair<Address, InetAddress>& key, size_t maxEntries) {
 		auto it = stats.find(key);
 		if (it == stats.end() && stats.size() >= maxEntries) {
 			auto oldest = stats.begin();
@@ -288,6 +277,12 @@ void Node::recordPeerPort(int64_t now, const Address& peer, const InetAddress& r
 		PeerPortStats& entry = (it == stats.end()) ? stats[key] : it->second;
 		++(incoming ? entry.incoming[localPort] : entry.outgoing[localPort]);
 		(incoming ? entry.bytesIncoming : entry.bytesOutgoing) += packetBytes;
+		if (incoming) {
+			if (observedHops == 0)
+				++entry.directPacketsIncoming;
+			else
+				++entry.relayedPacketsIncoming;
+		}
 		entry.lastSeen = (uint64_t)now;
 	};
 	{
@@ -319,8 +314,7 @@ bool Node::isManagedAddressAllowed(const InetAddress& target, bool allowManaged,
 	}
 }
 
-std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort, unsigned int tertiaryPort,
-						   const std::vector<unsigned int>& actualBoundPorts) const
+std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort, unsigned int tertiaryPort, const std::vector<unsigned int>& actualBoundPorts) const
 {
 	nlohmann::json stats = nlohmann::json::object();
 	nlohmann::json portConfiguration = nlohmann::json::object();
@@ -344,9 +338,7 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 	};
 	std::map<InetAddress, uint64_t> ipIncomingBytes, ipOutgoingBytes;
 	std::map<Address, uint64_t> ztIncomingBytes, ztOutgoingBytes;
-	auto hasIncomingData = [](const PeerPortStats& stats) {
-		return stats.bytesIncoming != 0 || ! stats.incoming.empty();
-	};
+	auto hasIncomingData = [](const PeerPortStats& stats) { return stats.bytesIncoming != 0 || ! stats.incoming.empty(); };
 	auto setDisplayBytes = [](nlohmann::json& row, uint64_t ipIn, uint64_t ipOut, uint64_t ztIn, uint64_t ztOut) {
 		const bool rxFromIp = ipIn >= ztIn;
 		const bool txFromIp = ipOut >= ztOut;
@@ -355,12 +347,22 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 		row["rxSource"] = rxFromIp ? "i" : "z";
 		row["txSource"] = txFromIp ? "i" : "z";
 	};
-	auto makePeerRow = [&](const Address& peer, const InetAddress& ip, const char* role,
-					   uint64_t pairIn, uint64_t pairOut, uint64_t ipIn, uint64_t ipOut,
-					   uint64_t ztIn, uint64_t ztOut, uint64_t lastSeen,
-					   const std::map<unsigned int, uint64_t>* incomingPorts,
-					   const std::map<unsigned int, uint64_t>* outgoingPorts,
-					   uint64_t overlayIn, uint64_t overlayOut) {
+	auto makePeerRow = [&](const Address& peer,
+						   const InetAddress& ip,
+						   const char* role,
+						   uint64_t pairIn,
+						   uint64_t pairOut,
+						   uint64_t ipIn,
+						   uint64_t ipOut,
+						   uint64_t ztIn,
+						   uint64_t ztOut,
+						   uint64_t lastSeen,
+						   const std::map<unsigned int, uint64_t>* incomingPorts,
+						   const std::map<unsigned int, uint64_t>* outgoingPorts,
+						   uint64_t overlayIn,
+						   uint64_t overlayOut,
+						   uint64_t observedDirectIn,
+						   uint64_t observedRelayedIn) {
 		char peerText[16], ipText[64];
 		peer.toString(peerText);
 		ip.toIpString(ipText);
@@ -376,6 +378,9 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 		row["ztBytesOutgoing"] = ztOut;
 		setDisplayBytes(row, ipIn, ipOut, ztIn, ztOut);
 		row["lastSeen"] = lastSeen;
+		row["observedDirectPacketsIncoming"] = observedDirectIn;
+		row["observedRelayedPacketsIncoming"] = observedRelayedIn;
+		row["routeMetadataSource"] = (strcmp(role, "overlay") == 0) ? "unavailable" : "mutable ZeroTier hop count";
 		const uint64_t authenticatedIn = (strcmp(role, "overlay") == 0) ? 0 : pairIn;
 		const uint64_t authenticatedOut = (strcmp(role, "overlay") == 0) ? 0 : pairOut;
 		row["WireBytesIncoming"] = pairIn;
@@ -441,13 +446,23 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 			incomingPortEntries += entry.second.incoming.size();
 			outgoingPortEntries += entry.second.outgoing.size();
 			const ZT_PeerRole role = RR->topology->role(entry.first.first);
-			const char* roleName = role == ZT_PEER_ROLE_PLANET ? "PLANET" :
-				(role == ZT_PEER_ROLE_MOON ? "MOON" : "LEAF");
-			peerRows.push_back(makePeerRow(entry.first.first, entry.first.second, roleName,
-				entry.second.bytesIncoming, entry.second.bytesOutgoing,
-				ipIncomingBytes[entry.first.second], ipOutgoingBytes[entry.first.second],
-				ztIncomingBytes[entry.first.first], ztOutgoingBytes[entry.first.first],
-				entry.second.lastSeen, &entry.second.incoming, &entry.second.outgoing, 0, 0));
+			const char* roleName = role == ZT_PEER_ROLE_PLANET ? "PLANET" : (role == ZT_PEER_ROLE_MOON ? "MOON" : "LEAF");
+			peerRows.push_back(makePeerRow(entry.first.first,
+										   entry.first.second,
+										   roleName,
+										   entry.second.bytesIncoming,
+										   entry.second.bytesOutgoing,
+										   ipIncomingBytes[entry.first.second],
+										   ipOutgoingBytes[entry.first.second],
+										   ztIncomingBytes[entry.first.first],
+										   ztOutgoingBytes[entry.first.first],
+										   entry.second.lastSeen,
+										   &entry.second.incoming,
+										   &entry.second.outgoing,
+										   0,
+										   0,
+										   entry.second.directPacketsIncoming,
+										   entry.second.relayedPacketsIncoming));
 		}
 	}
 	struct OverlayPeerStats {
@@ -481,12 +496,22 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 	for (const auto& entry : overlayPeerRows) {
 		if (peerPairs.find(entry.first) != peerPairs.end())
 			continue;
-		peerRows.push_back(makePeerRow(entry.first.first, entry.first.second, "overlay",
-			entry.second.incomingBytes, entry.second.outgoingBytes,
-			overlayIpIn[entry.first.second], overlayIpOut[entry.first.second],
-			overlayZtIn[entry.first.first], overlayZtOut[entry.first.first],
-			entry.second.lastSeen, nullptr, nullptr,
-			entry.second.incomingPackets, entry.second.outgoingPackets));
+		peerRows.push_back(makePeerRow(entry.first.first,
+									   entry.first.second,
+									   "overlay",
+									   entry.second.incomingBytes,
+									   entry.second.outgoingBytes,
+									   overlayIpIn[entry.first.second],
+									   overlayIpOut[entry.first.second],
+									   overlayZtIn[entry.first.first],
+									   overlayZtOut[entry.first.first],
+									   entry.second.lastSeen,
+									   nullptr,
+									   nullptr,
+									   entry.second.incomingPackets,
+									   entry.second.outgoingPackets,
+									   0,
+									   0));
 	}
 	stats["peersByZtAddressAndIP"] = peerRows;
 	nlohmann::json networkUsage = nlohmann::json::object();
@@ -499,15 +524,15 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 		otherCounts = _overlayOtherStats;
 	}
 	for (const auto& entry : networkCounts) {
-			char networkText[32];
-			OSUtils::ztsnprintf(networkText, sizeof(networkText), "%016llx", (unsigned long long)entry.first);
-			const SharedPtr<Network> joinedNetwork = network(entry.first);
-			nlohmann::json row = nlohmann::json::object();
-			row["nwid"] = networkText;
-			row["name"] = joinedNetwork ? joinedNetwork->config().name : "";
-			row["incoming"] = entry.second.incoming;
-			row["outgoing"] = entry.second.outgoing;
-			perNetwork.push_back(row);
+		char networkText[32];
+		OSUtils::ztsnprintf(networkText, sizeof(networkText), "%016llx", (unsigned long long)entry.first);
+		const SharedPtr<Network> joinedNetwork = network(entry.first);
+		nlohmann::json row = nlohmann::json::object();
+		row["nwid"] = networkText;
+		row["name"] = joinedNetwork ? joinedNetwork->config().name : "";
+		row["incoming"] = entry.second.incoming;
+		row["outgoing"] = entry.second.outgoing;
+		perNetwork.push_back(row);
 	}
 	nlohmann::json other = nlohmann::json::object();
 	other["incoming"] = otherCounts.incoming;
@@ -601,9 +626,7 @@ void Node::observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC&
 {
 	if (! data)
 		return;
-	auto validZtMac = [nwid](const MAC& mac) {
-		return mac && ! mac.isBroadcast() && ! mac.isMulticast() && mac.isLocallyAdministered() && mac[0] == MAC::firstOctetForNetwork(nwid);
-	};
+	auto validZtMac = [nwid](const MAC& mac) { return mac && ! mac.isBroadcast() && ! mac.isMulticast() && mac.isLocallyAdministered() && mac[0] == MAC::firstOctetForNetwork(nwid); };
 	Address srcZt = validZtMac(from) ? from.toAddress(nwid) : Address();
 	Address dstZt = validZtMac(to) ? to.toAddress(nwid) : Address();
 	InetAddress srcIp, dstIp;
@@ -706,10 +729,7 @@ void Node::initMultithreading(unsigned int concurrency, bool cpuPinningEnabled)
 // Closure used to ping upstream and active/online peers
 class _PingPeersThatNeedPing {
   public:
-	_PingPeersThatNeedPing(const RuntimeEnvironment* renv,
-						   void* tPtr,
-						   Hashtable<Address, std::vector<InetAddress> >& alwaysContact,
-						   int64_t now)
+	_PingPeersThatNeedPing(const RuntimeEnvironment* renv, void* tPtr, Hashtable<Address, std::vector<InetAddress> >& alwaysContact, int64_t now)
 		: RR(renv)
 		, _tPtr(tPtr)
 		, _alwaysContact(alwaysContact)
@@ -739,8 +759,7 @@ class _PingPeersThatNeedPing {
 			bool contacted = (sent != 0);
 
 			if ((sent & 0x1) == 0) {   // bit 0x1 == IPv4 sent
-				for (unsigned long k = 0, ptr = (unsigned long)RR->node->prng();
-					 k < (unsigned long)alwaysContactEndpoints->size(); ++k) {
+				for (unsigned long k = 0, ptr = (unsigned long)RR->node->prng(); k < (unsigned long)alwaysContactEndpoints->size(); ++k) {
 					const InetAddress& addr = (*alwaysContactEndpoints)[ptr++ % alwaysContactEndpoints->size()];
 					if (addr.ss_family == AF_INET) {
 						p->sendHELLO(_tPtr, -1, addr, _now);
@@ -751,8 +770,7 @@ class _PingPeersThatNeedPing {
 			}
 
 			if ((sent & 0x2) == 0) {   // bit 0x2 == IPv6 sent
-				for (unsigned long k = 0, ptr = (unsigned long)RR->node->prng();
-					 k < (unsigned long)alwaysContactEndpoints->size(); ++k) {
+				for (unsigned long k = 0, ptr = (unsigned long)RR->node->prng(); k < (unsigned long)alwaysContactEndpoints->size(); ++k) {
 					const InetAddress& addr = (*alwaysContactEndpoints)[ptr++ % alwaysContactEndpoints->size()];
 					if (addr.ss_family == AF_INET6) {
 						p->sendHELLO(_tPtr, -1, addr, _now);
@@ -858,9 +876,7 @@ ZT_ResultCode Node::processBackgroundTasks(void* tptr, int64_t now, volatile int
 				SharedPtr<Network>* network = (SharedPtr<Network>*)0;
 				while (i.next(nwid, network)) {
 					(*network)->config().alwaysContactAddresses(alwaysContact);
-					networkConfigNeeded.push_back(std::pair<SharedPtr<Network>, bool>(
-						*network, (((now - (*network)->lastConfigUpdate()) >= ZT_NETWORK_AUTOCONF_DELAY * timerScale)
-								   || (! (*network)->hasConfig()))));
+					networkConfigNeeded.push_back(std::pair<SharedPtr<Network>, bool>(*network, (((now - (*network)->lastConfigUpdate()) >= ZT_NETWORK_AUTOCONF_DELAY * timerScale) || (! (*network)->hasConfig()))));
 				}
 			}
 
@@ -884,8 +900,7 @@ ZT_ResultCode Node::processBackgroundTasks(void* tptr, int64_t now, volatile int
 			}
 
 			// Refresh network config or broadcast network updates to members as needed
-			for (std::vector<std::pair<SharedPtr<Network>, bool> >::const_iterator n(networkConfigNeeded.begin());
-				 n != networkConfigNeeded.end(); ++n) {
+			for (std::vector<std::pair<SharedPtr<Network>, bool> >::const_iterator n(networkConfigNeeded.begin()); n != networkConfigNeeded.end(); ++n) {
 				if (n->second) {
 					n->first->requestConfiguration(tptr);
 				}
@@ -927,11 +942,7 @@ ZT_ResultCode Node::processBackgroundTasks(void* tptr, int64_t now, volatile int
 	}
 
 	try {
-		*nextBackgroundTaskDeadline =
-			now
-			+ (int64_t)std::max(
-				std::min(bondCheckInterval, std::min(timeUntilNextPingCheck, RR->sw->doTimerTasks(tptr, now))),
-				(unsigned long)ZT_CORE_TIMER_TASK_GRANULARITY);
+		*nextBackgroundTaskDeadline = now + (int64_t)std::max(std::min(bondCheckInterval, std::min(timeUntilNextPingCheck, RR->sw->doTimerTasks(tptr, now))), (unsigned long)ZT_CORE_TIMER_TASK_GRANULARITY);
 	}
 	catch (...) {
 		return ZT_RESULT_FATAL_ERROR_INTERNAL;
@@ -1099,8 +1110,7 @@ ZT_PeerList* Node::peers() const
 					p->paths[p->pathCount].eligible = (*path)->eligible();
 					std::string ifname = std::string((*path)->ifname());
 					memset(p->paths[p->pathCount].ifname, 0x0, std::min((int)ifname.length() + 1, ZT_MAX_PHYSIFNAME));
-					memcpy(p->paths[p->pathCount].ifname, ifname.c_str(),
-						   std::min((int)ifname.length(), ZT_MAX_PHYSIFNAME));
+					memcpy(p->paths[p->pathCount].ifname, ifname.c_str(), std::min((int)ifname.length(), ZT_MAX_PHYSIFNAME));
 				}
 				++p->pathCount;
 			}
@@ -1140,8 +1150,7 @@ ZT_VirtualNetworkList* Node::networks() const
 	nl->networks = (ZT_VirtualNetworkConfig*)(buf + sizeof(ZT_VirtualNetworkList));
 
 	nl->networkCount = 0;
-	Hashtable<uint64_t, SharedPtr<Network> >::Iterator i(
-		*const_cast<Hashtable<uint64_t, SharedPtr<Network> >*>(&_networks));
+	Hashtable<uint64_t, SharedPtr<Network> >::Iterator i(*const_cast<Hashtable<uint64_t, SharedPtr<Network> >*>(&_networks));
 	uint64_t* k = (uint64_t*)0;
 	SharedPtr<Network>* v = (SharedPtr<Network>*)0;
 	while (i.next(k, v)) {
@@ -1162,8 +1171,7 @@ int Node::addLocalInterfaceAddress(const struct sockaddr_storage* addr)
 {
 	if (Path::isAddressValidForPath(*(reinterpret_cast<const InetAddress*>(addr)))) {
 		Mutex::Lock _l(_directPaths_m);
-		if (std::find(_directPaths.begin(), _directPaths.end(), *(reinterpret_cast<const InetAddress*>(addr)))
-			== _directPaths.end()) {
+		if (std::find(_directPaths.begin(), _directPaths.end(), *(reinterpret_cast<const InetAddress*>(addr))) == _directPaths.end()) {
 			_directPaths.push_back(*(reinterpret_cast<const InetAddress*>(addr)));
 			return 1;
 		}
@@ -1206,10 +1214,7 @@ void Node::setNetconfMaster(void* networkControllerInstance)
 /* Node methods used only within node/                                      */
 /****************************************************************************/
 
-bool Node::shouldUsePathForZeroTierTraffic(void* tPtr,
-										   const Address& ztaddr,
-										   const int64_t localSocket,
-										   const InetAddress& remoteAddress)
+bool Node::shouldUsePathForZeroTierTraffic(void* tPtr, const Address& ztaddr, const int64_t localSocket, const InetAddress& remoteAddress)
 {
 	if (! Path::isAddressValidForPath(remoteAddress)) {
 		return false;
@@ -1235,11 +1240,7 @@ bool Node::shouldUsePathForZeroTierTraffic(void* tPtr,
 		}
 	}
 
-	return ((_cb.pathCheckFunction)
-				? (_cb.pathCheckFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, ztaddr.toInt(), localSocket,
-										 reinterpret_cast<const struct sockaddr_storage*>(&remoteAddress))
-				   != 0)
-				: true);
+	return ((_cb.pathCheckFunction) ? (_cb.pathCheckFunction(reinterpret_cast<ZT_Node*>(this), _uPtr, tPtr, ztaddr.toInt(), localSocket, reinterpret_cast<const struct sockaddr_storage*>(&remoteAddress)) != 0) : true);
 }
 
 uint64_t Node::prng()
@@ -1254,8 +1255,7 @@ uint64_t Node::prng()
 	return z + y;
 }
 
-ZT_ResultCode Node::setPhysicalPathConfiguration(const struct sockaddr_storage* pathNetwork,
-												 const ZT_PhysicalPathConfiguration* pathConfig)
+ZT_ResultCode Node::setPhysicalPathConfiguration(const struct sockaddr_storage* pathNetwork, const ZT_PhysicalPathConfiguration* pathConfig)
 {
 	RR->topology->setPhysicalPathConfiguration(pathNetwork, pathConfig);
 	return ZT_RESULT_OK;
@@ -1267,11 +1267,7 @@ World Node::planet() const
 std::vector<World> Node::moons() const
 { return RR->topology->moons(); }
 
-void Node::ncSendConfig(uint64_t nwid,
-						uint64_t requestPacketId,
-						const Address& destination,
-						const NetworkConfig& nc,
-						bool sendLegacyFormatConfig)
+void Node::ncSendConfig(uint64_t nwid, uint64_t requestPacketId, const Address& destination, const NetworkConfig& nc, bool sendLegacyFormatConfig)
 {
 	_localControllerAuthorizations_m.lock();
 	_localControllerAuthorizations[_LocalControllerAuth(nwid, destination)] = now();
@@ -1296,11 +1292,8 @@ void Node::ncSendConfig(uint64_t nwid,
 				const unsigned int totalSize = dconf->sizeBytes();
 				unsigned int chunkIndex = 0;
 				while (chunkIndex < totalSize) {
-					const unsigned int chunkLen =
-						std::min(totalSize - chunkIndex,
-								 (unsigned int)(ZT_PROTO_MAX_PACKET_LENGTH - (ZT_PACKET_IDX_PAYLOAD + 256)));
-					Packet outp(destination, RR->identity.address(),
-								(requestPacketId) ? Packet::VERB_OK : Packet::VERB_NETWORK_CONFIG);
+					const unsigned int chunkLen = std::min(totalSize - chunkIndex, (unsigned int)(ZT_PROTO_MAX_PACKET_LENGTH - (ZT_PACKET_IDX_PAYLOAD + 256)));
+					Packet outp(destination, RR->identity.address(), (requestPacketId) ? Packet::VERB_OK : Packet::VERB_NETWORK_CONFIG);
 					if (requestPacketId) {
 						outp.append((unsigned char)Packet::VERB_NETWORK_CONFIG_REQUEST);
 						outp.append(requestPacketId);
@@ -1316,8 +1309,7 @@ void Node::ncSendConfig(uint64_t nwid,
 					outp.append((uint32_t)totalSize);
 					outp.append((uint32_t)chunkIndex);
 
-					ECC::Signature sig(RR->identity.sign(reinterpret_cast<const uint8_t*>(outp.data()) + sigStart,
-														 outp.size() - sigStart));
+					ECC::Signature sig(RR->identity.sign(reinterpret_cast<const uint8_t*>(outp.data()) + sigStart, outp.size() - sigStart));
 					outp.append((uint8_t)1);
 					outp.append((uint16_t)ZT_ECC_SIGNATURE_LEN);
 					outp.append(sig.data, ZT_ECC_SIGNATURE_LEN);
@@ -1357,12 +1349,7 @@ void Node::ncSendRevocation(const Address& destination, const Revocation& rev)
 	}
 }
 
-void Node::ncSendError(uint64_t nwid,
-					   uint64_t requestPacketId,
-					   const Address& destination,
-					   NetworkController::ErrorCode errorCode,
-					   const void* errorData,
-					   unsigned int errorDataSize)
+void Node::ncSendError(uint64_t nwid, uint64_t requestPacketId, const Address& destination, NetworkController::ErrorCode errorCode, const void* errorData, unsigned int errorDataSize)
 {
 	if (destination == RR->identity.address()) {
 		SharedPtr<Network> n(network(nwid));
@@ -1426,12 +1413,7 @@ void Node::ncSendError(uint64_t nwid,
 
 extern "C" {
 
-enum ZT_ResultCode ZT_Node_new(ZT_Node** node,
-							   const struct ZT_Node_Config* config,
-							   void* uptr,
-							   void* tptr,
-							   const struct ZT_Node_Callbacks* callbacks,
-							   int64_t now)
+enum ZT_ResultCode ZT_Node_new(ZT_Node** node, const struct ZT_Node_Config* config, void* uptr, void* tptr, const struct ZT_Node_Callbacks* callbacks, int64_t now)
 {
 	*node = (ZT_Node*)0;
 	try {
@@ -1458,18 +1440,9 @@ void ZT_Node_delete(ZT_Node* node)
 	}
 }
 
-enum ZT_ResultCode ZT_Node_processWirePacket(ZT_Node* node,
-											 void* tptr,
-											 int64_t now,
-											 int64_t localSocket,
-											 const struct sockaddr_storage* remoteIpAddr,
-											 const void* packetData,
-											 unsigned int packetLength,
-											 volatile int64_t* nextBackgroundTaskDeadline)
-{
-	return ZT_Node_processWirePacketWithPort(node, tptr, now, localSocket, remoteIpAddr, packetData,
-													 packetLength, nextBackgroundTaskDeadline, 0);
-}
+enum ZT_ResultCode
+ZT_Node_processWirePacket(ZT_Node* node, void* tptr, int64_t now, int64_t localSocket, const struct sockaddr_storage* remoteIpAddr, const void* packetData, unsigned int packetLength, volatile int64_t* nextBackgroundTaskDeadline)
+{ return ZT_Node_processWirePacketWithPort(node, tptr, now, localSocket, remoteIpAddr, packetData, packetLength, nextBackgroundTaskDeadline, 0); }
 
 enum ZT_ResultCode ZT_Node_processWirePacketWithPort(ZT_Node* node,
 													 void* tptr,
@@ -1482,8 +1455,7 @@ enum ZT_ResultCode ZT_Node_processWirePacketWithPort(ZT_Node* node,
 													 unsigned int localPort)
 {
 	try {
-		return reinterpret_cast<ZeroTier::Node*>(node)->processWirePacket(
-			tptr, now, localSocket, remoteIpAddr, packetData, packetLength, nextBackgroundTaskDeadline, nullptr, localPort);
+		return reinterpret_cast<ZeroTier::Node*>(node)->processWirePacket(tptr, now, localSocket, remoteIpAddr, packetData, packetLength, nextBackgroundTaskDeadline, nullptr, localPort);
 	}
 	catch (std::bad_alloc& exc) {
 		return ZT_RESULT_FATAL_ERROR_OUT_OF_MEMORY;
@@ -1506,8 +1478,7 @@ enum ZT_ResultCode ZT_Node_processVirtualNetworkFrame(ZT_Node* node,
 													  volatile int64_t* nextBackgroundTaskDeadline)
 {
 	try {
-		return reinterpret_cast<ZeroTier::Node*>(node)->processVirtualNetworkFrame(
-			tptr, now, nwid, sourceMac, destMac, etherType, vlanId, frameData, frameLength, nextBackgroundTaskDeadline);
+		return reinterpret_cast<ZeroTier::Node*>(node)->processVirtualNetworkFrame(tptr, now, nwid, sourceMac, destMac, etherType, vlanId, frameData, frameLength, nextBackgroundTaskDeadline);
 	}
 	catch (std::bad_alloc& exc) {
 		return ZT_RESULT_FATAL_ERROR_OUT_OF_MEMORY;
@@ -1517,8 +1488,7 @@ enum ZT_ResultCode ZT_Node_processVirtualNetworkFrame(ZT_Node* node,
 	}
 }
 
-enum ZT_ResultCode
-ZT_Node_processBackgroundTasks(ZT_Node* node, void* tptr, int64_t now, volatile int64_t* nextBackgroundTaskDeadline)
+enum ZT_ResultCode ZT_Node_processBackgroundTasks(ZT_Node* node, void* tptr, int64_t now, volatile int64_t* nextBackgroundTaskDeadline)
 {
 	try {
 		return reinterpret_cast<ZeroTier::Node*>(node)->processBackgroundTasks(tptr, now, nextBackgroundTaskDeadline);
@@ -1557,11 +1527,7 @@ enum ZT_ResultCode ZT_Node_leave(ZT_Node* node, uint64_t nwid, void** uptr, void
 	}
 }
 
-enum ZT_ResultCode ZT_Node_multicastSubscribe(ZT_Node* node,
-											  void* tptr,
-											  uint64_t nwid,
-											  uint64_t multicastGroup,
-											  unsigned long multicastAdi)
+enum ZT_ResultCode ZT_Node_multicastSubscribe(ZT_Node* node, void* tptr, uint64_t nwid, uint64_t multicastGroup, unsigned long multicastAdi)
 {
 	try {
 		return reinterpret_cast<ZeroTier::Node*>(node)->multicastSubscribe(tptr, nwid, multicastGroup, multicastAdi);
@@ -1574,8 +1540,7 @@ enum ZT_ResultCode ZT_Node_multicastSubscribe(ZT_Node* node,
 	}
 }
 
-enum ZT_ResultCode
-ZT_Node_multicastUnsubscribe(ZT_Node* node, uint64_t nwid, uint64_t multicastGroup, unsigned long multicastAdi)
+enum ZT_ResultCode ZT_Node_multicastUnsubscribe(ZT_Node* node, uint64_t nwid, uint64_t multicastGroup, unsigned long multicastAdi)
 {
 	try {
 		return reinterpret_cast<ZeroTier::Node*>(node)->multicastUnsubscribe(nwid, multicastGroup, multicastAdi);
@@ -1678,12 +1643,7 @@ void ZT_Node_clearLocalInterfaceAddresses(ZT_Node* node)
 	}
 }
 
-int ZT_Node_sendUserMessage(ZT_Node* node,
-							void* tptr,
-							uint64_t dest,
-							uint64_t typeId,
-							const void* data,
-							unsigned int len)
+int ZT_Node_sendUserMessage(ZT_Node* node, void* tptr, uint64_t dest, uint64_t typeId, const void* data, unsigned int len)
 {
 	try {
 		return reinterpret_cast<ZeroTier::Node*>(node)->sendUserMessage(tptr, dest, typeId, data, len);
@@ -1702,9 +1662,7 @@ void ZT_Node_setNetconfMaster(ZT_Node* node, void* networkControllerInstance)
 	}
 }
 
-enum ZT_ResultCode ZT_Node_setPhysicalPathConfiguration(ZT_Node* node,
-														const struct sockaddr_storage* pathNetwork,
-														const ZT_PhysicalPathConfiguration* pathConfig)
+enum ZT_ResultCode ZT_Node_setPhysicalPathConfiguration(ZT_Node* node, const struct sockaddr_storage* pathNetwork, const ZT_PhysicalPathConfiguration* pathConfig)
 {
 	try {
 		return reinterpret_cast<ZeroTier::Node*>(node)->setPhysicalPathConfiguration(pathNetwork, pathConfig);

@@ -235,8 +235,12 @@ namespace {
         unsigned int etherType,
         unsigned int vlanid,
         const void *frameData,
-        unsigned int frameLength)
+        unsigned int frameLength,
+        uint64_t authenticatedPeerNodeId,
+        unsigned int authenticatedPeerHops)
     {
+        (void)authenticatedPeerNodeId;
+        (void)authenticatedPeerHops;
         LOGV("VirtualNetworkFrameFunctionCallback");
 #ifndef NDEBUG
         if (frameLength >= 14) {

@@ -33,8 +33,8 @@
 #include "../node/Mutex.hpp"
 #include "../node/Node.hpp"
 #include "../node/Packet.hpp"
-#include "../node/PeerJson.hpp"
 #include "../node/Peer.hpp"
+#include "../node/PeerJson.hpp"
 #include "../node/Utils.hpp"
 #include "../node/World.hpp"
 #include "../node/WorldJson.hpp"
@@ -180,13 +180,13 @@ size_t curlResponseWrite(void* ptr, size_t size, size_t nmemb, std::string* data
 #endif
 
 #if defined(MAX_PATH)
-	#define ZT_MAX_PATH 	MAX_PATH
+#define ZT_MAX_PATH MAX_PATH
 #elif defined(_MAX_PATH)
-	#define ZT_MAX_PATH		_MAX_PATH
+#define ZT_MAX_PATH _MAX_PATH
 #elif defined(PATH_MAX)
-	#define ZT_MAX_PATH 	PATH_MAX
+#define ZT_MAX_PATH PATH_MAX
 #else
-	#define ZT_MAX_PATH 	4096
+#define ZT_MAX_PATH 4096
 #endif
 
 namespace ZeroTier {
@@ -342,84 +342,52 @@ class NetworkState {
 	}
 
 	void setWebPort(unsigned int port)
-	{
-		_webPort = port;
-	}
+	{ _webPort = port; }
 
 	void setTap(std::shared_ptr<EthernetTap> tap)
-	{
-		this->_tap = tap;
-	}
+	{ this->_tap = tap; }
 
 	std::shared_ptr<EthernetTap> tap() const
-	{
-		return _tap;
-	}
+	{ return _tap; }
 
 	OneService::NetworkSettings settings() const
-	{
-		return _settings;
-	}
+	{ return _settings; }
 
 	void setSettings(const OneService::NetworkSettings& settings)
-	{
-		_settings = settings;
-	}
+	{ _settings = settings; }
 
 	void setAllowManaged(bool allow)
-	{
-		_settings.allowManaged = allow;
-	}
+	{ _settings.allowManaged = allow; }
 
 	bool allowManaged() const
-	{
-		return _settings.allowManaged;
-	}
+	{ return _settings.allowManaged; }
 
 	void setAllowGlobal(bool allow)
-	{
-		_settings.allowGlobal = allow;
-	}
+	{ _settings.allowGlobal = allow; }
 
 	bool allowGlobal() const
-	{
-		return _settings.allowGlobal;
-	}
+	{ return _settings.allowGlobal; }
 
 	void setAllowDefault(bool allow)
-	{
-		_settings.allowDefault = allow;
-	}
+	{ _settings.allowDefault = allow; }
 
 	bool allowDefault() const
-	{
-		return _settings.allowDefault;
-	}
+	{ return _settings.allowDefault; }
 
 	void setAllowDNS(bool allow)
-	{
-		_settings.allowDNS = allow;
-	}
+	{ _settings.allowDNS = allow; }
 
 	bool allowDNS() const
-	{
-		return _settings.allowDNS;
-	}
+	{ return _settings.allowDNS; }
 
 	std::vector<InetAddress> allowManagedWhitelist() const
-	{
-		return _settings.allowManagedWhitelist;
-	}
+	{ return _settings.allowManagedWhitelist; }
 
 	void addToAllowManagedWhiteList(const InetAddress& addr)
-	{
-		_settings.allowManagedWhitelist.push_back(addr);
-	}
+	{ _settings.allowManagedWhitelist.push_back(addr); }
 
 	const ZT_VirtualNetworkConfig& config()
-	{
-		return _config;
-	}
+	{ return _config; }
 
 	void setConfig(const ZT_VirtualNetworkConfig* nwc)
 	{
@@ -456,19 +424,13 @@ class NetworkState {
 	}
 
 	std::vector<InetAddress>& managedIps()
-	{
-		return _managedIps;
-	}
+	{ return _managedIps; }
 
 	void setManagedIps(const std::vector<InetAddress>& managedIps)
-	{
-		_managedIps = managedIps;
-	}
+	{ _managedIps = managedIps; }
 
 	std::map<InetAddress, SharedPtr<ManagedRoute> >& managedRoutes()
-	{
-		return _managedRoutes;
-	}
+	{ return _managedRoutes; }
 
 	char* doTokenExchange(const char* code)
 	{
@@ -585,16 +547,15 @@ static void _networkToJson(nlohmann::json& nj, NetworkState& ns)
 	OSUtils::ztsnprintf(tmp, sizeof(tmp), "%.16llx", static_cast<unsigned long long>(ns.config().nwid));
 	nj["id"] = tmp;
 	nj["nwid"] = tmp;
-	OSUtils::ztsnprintf(
-		tmp,
-		sizeof(tmp),
-		"%.2x:%.2x:%.2x:%.2x:%.2x:%.2x",
-		(unsigned int)((ns.config().mac >> 40) & 0xff),
-		(unsigned int)((ns.config().mac >> 32) & 0xff),
-		(unsigned int)((ns.config().mac >> 24) & 0xff),
-		(unsigned int)((ns.config().mac >> 16) & 0xff),
-		(unsigned int)((ns.config().mac >> 8) & 0xff),
-		(unsigned int)(ns.config().mac & 0xff));
+	OSUtils::ztsnprintf(tmp,
+						sizeof(tmp),
+						"%.2x:%.2x:%.2x:%.2x:%.2x:%.2x",
+						(unsigned int)((ns.config().mac >> 40) & 0xff),
+						(unsigned int)((ns.config().mac >> 32) & 0xff),
+						(unsigned int)((ns.config().mac >> 24) & 0xff),
+						(unsigned int)((ns.config().mac >> 16) & 0xff),
+						(unsigned int)((ns.config().mac >> 8) & 0xff),
+						(unsigned int)(ns.config().mac & 0xff));
 	nj["mac"] = tmp;
 	nj["name"] = ns.config().name;
 	nj["status"] = nstatus;
@@ -664,9 +625,7 @@ static void _networkToJson(nlohmann::json& nj, NetworkState& ns)
 }
 
 static void _moonToJson(nlohmann::json& mj, const World& world)
-{
-	mj = worldToJson(world);
-}
+{ mj = worldToJson(world); }
 
 class OneServiceImpl;
 
@@ -675,7 +634,19 @@ static void SnodeEventCallback(ZT_Node* node, void* uptr, void* tptr, enum ZT_Ev
 static void SnodeStatePutFunction(ZT_Node* node, void* uptr, void* tptr, enum ZT_StateObjectType type, const uint64_t id[2], const void* data, int len);
 static int SnodeStateGetFunction(ZT_Node* node, void* uptr, void* tptr, enum ZT_StateObjectType type, const uint64_t id[2], void* data, unsigned int maxlen);
 static int SnodeWirePacketSendFunction(ZT_Node* node, void* uptr, void* tptr, int64_t localSocket, const struct sockaddr_storage* addr, const void* data, unsigned int len, unsigned int ttl);
-static void SnodeVirtualNetworkFrameFunction(ZT_Node* node, void* uptr, void* tptr, uint64_t nwid, void** nuptr, uint64_t sourceMac, uint64_t destMac, unsigned int etherType, unsigned int vlanId, const void* data, unsigned int len);
+static void SnodeVirtualNetworkFrameFunction(ZT_Node* node,
+											 void* uptr,
+											 void* tptr,
+											 uint64_t nwid,
+											 void** nuptr,
+											 uint64_t sourceMac,
+											 uint64_t destMac,
+											 unsigned int etherType,
+											 unsigned int vlanId,
+											 const void* data,
+											 unsigned int len,
+											 uint64_t authenticatedPeerNodeId,
+											 unsigned int authenticatedPeerHops);
 static int SnodePathCheckFunction(ZT_Node* node, void* uptr, void* tptr, uint64_t ztaddr, int64_t localSocket, const struct sockaddr_storage* remoteAddr);
 static int SnodePathLookupFunction(ZT_Node* node, void* uptr, void* tptr, uint64_t ztaddr, int family, struct sockaddr_storage* result);
 static void StapFrameHandler(void* uptr, void* tptr, uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, unsigned int vlanId, const void* data, unsigned int len);
@@ -1591,9 +1562,7 @@ class OneServiceImpl : public OneService {
 
 #ifdef ZT_SDK
 	virtual std::string givenHomePath()
-	{
-		return _homePath;
-	}
+	{ return _homePath; }
 
 	void getRoutes(uint64_t nwid, void* routeArray, unsigned int* numRoutes)
 	{
@@ -1607,9 +1576,7 @@ class OneServiceImpl : public OneService {
 	}
 
 	virtual Node* getNode()
-	{
-		return _node;
-	}
+	{ return _node; }
 #endif	 // ZT_SDK
 
 	virtual void terminate()
@@ -1666,8 +1633,6 @@ class OneServiceImpl : public OneService {
 		std::string statusPath = "/status";
 		std::string metricsPath = "/metrics";
 		std::string statsPath = "/stats";
-
-
 
 		std::vector<std::string> noAuthEndpoints { "/sso", "/health" };
 
@@ -2373,7 +2338,7 @@ class OneServiceImpl : public OneService {
 					if (pl->peers[i].isBonded) {
 						bond = _node->bondController()->getBondByPeerId(wantp);
 					}
-				peerToJson(out, &(pl->peers[i]), bond, (_tcpFallbackTunnel != (TcpConnection*)0));
+					peerToJson(out, &(pl->peers[i]), bond, (_tcpFallbackTunnel != (TcpConnection*)0));
 					break;
 				}
 			}
@@ -3181,7 +3146,10 @@ class OneServiceImpl : public OneService {
 			_lastDirectReceiveFromGlobal = now;
 		}
 		const unsigned int localPort = localAddr ? InetAddress(localAddr).port() : 0;
-		const ZT_ResultCode rc = _node->processWirePacket(nullptr, now, reinterpret_cast<int64_t>(sock), reinterpret_cast<const struct sockaddr_storage*>(from), data, len, &_nextBackgroundTaskDeadline, nullptr, localPort);
+		Address authenticatedPeer;
+		unsigned int authenticatedHops = 0;
+		const ZT_ResultCode rc =
+			_node->processWirePacket(nullptr, now, reinterpret_cast<int64_t>(sock), reinterpret_cast<const struct sockaddr_storage*>(from), data, len, &_nextBackgroundTaskDeadline, &authenticatedPeer, localPort, &authenticatedHops);
 		if (ZT_ResultCode_isFatal(rc)) {
 			char tmp[256];
 			OSUtils::ztsnprintf(tmp, sizeof(tmp), "fatal error code from processWirePacket: %d", (int)rc);
@@ -3423,13 +3391,9 @@ class OneServiceImpl : public OneService {
 					{
 					}
 					virtual bool is_readable() const
-					{
-						return true;
-					}
+					{ return true; }
 					virtual bool is_writable() const
-					{
-						return true;
-					}
+					{ return true; }
 					virtual ssize_t read(char* p, size_t sz)
 					{
 						// fprintf(stderr, "S::read %d\n", (int)size);
@@ -3450,9 +3414,7 @@ class OneServiceImpl : public OneService {
 					}
 					virtual void get_local_ip_and_port(std::string& ip, int& port) const {};
 					virtual socket_t socket() const
-					{
-						return 0;
-					}
+					{ return 0; }
 				};
 				S s(data);
 
@@ -4099,14 +4061,10 @@ class OneServiceImpl : public OneService {
 	}
 
 	inline void tapFrameHandler(uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, unsigned int vlanId, const void* data, unsigned int len)
-	{
-		_node->processVirtualNetworkFrame((void*)0, OSUtils::now(), nwid, from.toInt(), to.toInt(), etherType, vlanId, data, len, &_nextBackgroundTaskDeadline);
-	}
+	{ _node->processVirtualNetworkFrame((void*)0, OSUtils::now(), nwid, from.toInt(), to.toInt(), etherType, vlanId, data, len, &_nextBackgroundTaskDeadline); }
 
 	inline void onHttpResponseFromClient(TcpConnection* tc)
-	{
-		_phy.close(tc->sock);
-	}
+	{ _phy.close(tc->sock); }
 
 	bool shouldBindInterface(const char* ifname, const InetAddress& ifaddr)
 	{
@@ -4242,41 +4200,39 @@ class OneServiceImpl : public OneService {
 };
 
 static int SnodeVirtualNetworkConfigFunction(ZT_Node* node, void* uptr, void* tptr, uint64_t nwid, void** nuptr, enum ZT_VirtualNetworkConfigOperation op, const ZT_VirtualNetworkConfig* nwconf)
-{
-	return reinterpret_cast<OneServiceImpl*>(uptr)->nodeVirtualNetworkConfigFunction(nwid, nuptr, op, nwconf);
-}
+{ return reinterpret_cast<OneServiceImpl*>(uptr)->nodeVirtualNetworkConfigFunction(nwid, nuptr, op, nwconf); }
 static void SnodeEventCallback(ZT_Node* node, void* uptr, void* tptr, enum ZT_Event event, const void* metaData)
-{
-	reinterpret_cast<OneServiceImpl*>(uptr)->nodeEventCallback(event, metaData);
-}
+{ reinterpret_cast<OneServiceImpl*>(uptr)->nodeEventCallback(event, metaData); }
 static void SnodeStatePutFunction(ZT_Node* node, void* uptr, void* tptr, enum ZT_StateObjectType type, const uint64_t id[2], const void* data, int len)
-{
-	reinterpret_cast<OneServiceImpl*>(uptr)->nodeStatePutFunction(type, id, data, len);
-}
+{ reinterpret_cast<OneServiceImpl*>(uptr)->nodeStatePutFunction(type, id, data, len); }
 static int SnodeStateGetFunction(ZT_Node* node, void* uptr, void* tptr, enum ZT_StateObjectType type, const uint64_t id[2], void* data, unsigned int maxlen)
-{
-	return reinterpret_cast<OneServiceImpl*>(uptr)->nodeStateGetFunction(type, id, data, maxlen);
-}
+{ return reinterpret_cast<OneServiceImpl*>(uptr)->nodeStateGetFunction(type, id, data, maxlen); }
 static int SnodeWirePacketSendFunction(ZT_Node* node, void* uptr, void* tptr, int64_t localSocket, const struct sockaddr_storage* addr, const void* data, unsigned int len, unsigned int ttl)
+{ return reinterpret_cast<OneServiceImpl*>(uptr)->nodeWirePacketSendFunction(localSocket, addr, data, len, ttl); }
+static void SnodeVirtualNetworkFrameFunction(ZT_Node* node,
+											 void* uptr,
+											 void* tptr,
+											 uint64_t nwid,
+											 void** nuptr,
+											 uint64_t sourceMac,
+											 uint64_t destMac,
+											 unsigned int etherType,
+											 unsigned int vlanId,
+											 const void* data,
+											 unsigned int len,
+											 uint64_t authenticatedPeerNodeId,
+											 unsigned int authenticatedPeerHops)
 {
-	return reinterpret_cast<OneServiceImpl*>(uptr)->nodeWirePacketSendFunction(localSocket, addr, data, len, ttl);
-}
-static void SnodeVirtualNetworkFrameFunction(ZT_Node* node, void* uptr, void* tptr, uint64_t nwid, void** nuptr, uint64_t sourceMac, uint64_t destMac, unsigned int etherType, unsigned int vlanId, const void* data, unsigned int len)
-{
+	ZT_UNUSED_ARG(authenticatedPeerNodeId);
+	ZT_UNUSED_ARG(authenticatedPeerHops);
 	reinterpret_cast<OneServiceImpl*>(uptr)->nodeVirtualNetworkFrameFunction(nwid, nuptr, sourceMac, destMac, etherType, vlanId, data, len);
 }
 static int SnodePathCheckFunction(ZT_Node* node, void* uptr, void* tptr, uint64_t ztaddr, int64_t localSocket, const struct sockaddr_storage* remoteAddr)
-{
-	return reinterpret_cast<OneServiceImpl*>(uptr)->nodePathCheckFunction(ztaddr, localSocket, remoteAddr);
-}
+{ return reinterpret_cast<OneServiceImpl*>(uptr)->nodePathCheckFunction(ztaddr, localSocket, remoteAddr); }
 static int SnodePathLookupFunction(ZT_Node* node, void* uptr, void* tptr, uint64_t ztaddr, int family, struct sockaddr_storage* result)
-{
-	return reinterpret_cast<OneServiceImpl*>(uptr)->nodePathLookupFunction(ztaddr, family, result);
-}
+{ return reinterpret_cast<OneServiceImpl*>(uptr)->nodePathLookupFunction(ztaddr, family, result); }
 static void StapFrameHandler(void* uptr, void* tptr, uint64_t nwid, const MAC& from, const MAC& to, unsigned int etherType, unsigned int vlanId, const void* data, unsigned int len)
-{
-	reinterpret_cast<OneServiceImpl*>(uptr)->tapFrameHandler(nwid, from, to, etherType, vlanId, data, len);
-}
+{ reinterpret_cast<OneServiceImpl*>(uptr)->tapFrameHandler(nwid, from, to, etherType, vlanId, data, len); }
 
 static int ShttpOnMessageBegin(http_parser* parser)
 {
@@ -4360,14 +4316,10 @@ static int ShttpOnMessageComplete(http_parser* parser)
 }	// anonymous namespace
 
 std::string OneService::platformDefaultHomePath()
-{
-	return OSUtils::platformDefaultHomePath();
-}
+{ return OSUtils::platformDefaultHomePath(); }
 
 OneService* OneService::newInstance(const char* hp, unsigned int port)
-{
-	return new OneServiceImpl(hp, port);
-}
+{ return new OneServiceImpl(hp, port); }
 OneService::~OneService()
 {
 }

@@ -30,6 +30,8 @@ struct PacketRecord {
 	uint8_t data[ZT_MAX_MTU];
 	unsigned int len;
 	unsigned int flowId;
+	uint64_t authenticatedPeerNodeId;
+	unsigned int authenticatedPeerHops;
 };
 
 class PacketMultiplexer {
@@ -40,7 +42,18 @@ class PacketMultiplexer {
 
 	void setUpPostDecodeReceiveThreads(unsigned int concurrency, bool cpuPinningEnabled);
 
-	void putFrame(void* tPtr, uint64_t nwid, void** nuptr, const MAC& source, const MAC& dest, unsigned int etherType, unsigned int vlanId, const void* data, unsigned int len, unsigned int flowId);
+	void putFrame(void* tPtr,
+				  uint64_t nwid,
+				  void** nuptr,
+				  const MAC& source,
+				  const MAC& dest,
+				  unsigned int etherType,
+				  unsigned int vlanId,
+				  const void* data,
+				  unsigned int len,
+				  unsigned int flowId,
+				  uint64_t authenticatedPeerNodeId,
+				  unsigned int authenticatedPeerHops);
 
 	std::vector<BlockingQueue<PacketRecord*>*> _rxPacketQueues;
 
