@@ -4223,8 +4223,8 @@ static void SnodeVirtualNetworkFrameFunction(ZT_Node* node,
 											 uint64_t authenticatedPeerNodeId,
 											 unsigned int authenticatedPeerHops)
 {
-	ZT_UNUSED_ARG(authenticatedPeerNodeId);
-	ZT_UNUSED_ARG(authenticatedPeerHops);
+	(void)authenticatedPeerNodeId;
+	(void)authenticatedPeerHops;
 	reinterpret_cast<OneServiceImpl*>(uptr)->nodeVirtualNetworkFrameFunction(nwid, nuptr, sourceMac, destMac, etherType, vlanId, data, len);
 }
 static int SnodePathCheckFunction(ZT_Node* node, void* uptr, void* tptr, uint64_t ztaddr, int64_t localSocket, const struct sockaddr_storage* remoteAddr)
