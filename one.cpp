@@ -122,7 +122,9 @@ static OneService* volatile zt1Service = (OneService*)0;
 #define COPYRIGHT_NOTICE "Copyright (c) ZeroTier, Inc."
 
 #ifdef ZT_NONFREE_CONTROLLER
-#define LICENSE_GRANT ZT_EOL_S "Licensed under a Source-Available License for Non-Commercial" ZT_EOL_S "Use (nonfree/LICENSE.md). Use of this build for Commercial Use" ZT_EOL_S "requires a paid subscription plan or a commercial license" ZT_EOL_S "agreement with ZeroTier, Inc. Visit https://www.zerotier.com for" ZT_EOL_S "more information."
+#define LICENSE_GRANT                                                                                                                                                                                                                          \
+	ZT_EOL_S "Licensed under a Source-Available License for Non-Commercial" ZT_EOL_S "Use (nonfree/LICENSE.md). Use of this build for Commercial Use" ZT_EOL_S "requires a paid subscription plan or a commercial license" ZT_EOL_S            \
+			 "agreement with ZeroTier, Inc. Visit https://www.zerotier.com for" ZT_EOL_S "more information."
 #else
 #define LICENSE_GRANT "Licensed under Mozilla Public License v2.0 (LICENSE-MPL.txt)."
 #endif
@@ -351,12 +353,12 @@ struct GeoIpResolver {
 		return true;
 	}
 
-		std::string lookupTorCountryIso(const InetAddress& addr) const
-		{
-			if (addr.isV4() && torGeoIp4Available) {
-				uint32_t rawIp = 0;
-				memcpy(&rawIp, addr.rawIpData(), sizeof(rawIp));
-				const uint32_t ip = Utils::ntoh(rawIp);
+	std::string lookupTorCountryIso(const InetAddress& addr) const
+	{
+		if (addr.isV4() && torGeoIp4Available) {
+			uint32_t rawIp = 0;
+			memcpy(&rawIp, addr.rawIpData(), sizeof(rawIp));
+			const uint32_t ip = Utils::ntoh(rawIp);
 			std::size_t lo = 0;
 			std::size_t hi = torGeoIp4.size();
 			while (lo < hi) {
@@ -485,17 +487,16 @@ struct GeoIpResolver {
 
 static void cliPrintHelp(const char* pn, FILE* out)
 {
-	fprintf(
-		out,
-		"%s version %d.%d.%d build %d (platform %d arch %d, %s build)" ZT_EOL_S,
-		PROGRAM_NAME,
-		ZEROTIER_ONE_VERSION_MAJOR,
-		ZEROTIER_ONE_VERSION_MINOR,
-		ZEROTIER_ONE_VERSION_REVISION,
-		ZEROTIER_ONE_VERSION_BUILD,
-		ZT_BUILD_PLATFORM,
-		ZT_BUILD_ARCHITECTURE,
-		nativeBuildMode());
+	fprintf(out,
+			"%s version %d.%d.%d build %d (platform %d arch %d, %s build)" ZT_EOL_S,
+			PROGRAM_NAME,
+			ZEROTIER_ONE_VERSION_MAJOR,
+			ZEROTIER_ONE_VERSION_MINOR,
+			ZEROTIER_ONE_VERSION_REVISION,
+			ZEROTIER_ONE_VERSION_BUILD,
+			ZT_BUILD_PLATFORM,
+			ZT_BUILD_ARCHITECTURE,
+			nativeBuildMode());
 	fprintf(out, COPYRIGHT_NOTICE ZT_EOL_S LICENSE_GRANT ZT_EOL_S);
 	fprintf(out, ZT_EOL_S "Usage: %s [-switches] <command/path> [<args>]" ZT_EOL_S "" ZT_EOL_S, pn);
 	fprintf(out, "Available switches:" ZT_EOL_S);
@@ -514,8 +515,10 @@ static void cliPrintHelp(const char* pn, FILE* out)
 	fprintf(out, "  listpeers               - List all peers" ZT_EOL_S);
 	fprintf(out, "  peers                   - List all peers (prettier)" ZT_EOL_S);
 	fprintf(out, "  listnetworks            - List all networks" ZT_EOL_S);
-	fprintf(out, "  join <network ID>          - Join a network" ZT_EOL_S);
-	fprintf(out, "  leave <network ID>         - Leave a network" ZT_EOL_S);
+	fprintf(out, "  join <network ID>          - Join or enable a network" ZT_EOL_S);
+	fprintf(out, "  leave <network ID>         - Disable a network without forgetting it" ZT_EOL_S);
+	fprintf(out, "  delete <network ID>        - Leave and forget a network" ZT_EOL_S);
+	fprintf(out, "  forget <network ID>        - Alias for delete" ZT_EOL_S);
 	fprintf(out, "  set <network ID> <setting> - Set a network setting" ZT_EOL_S);
 	fprintf(out, "  get <network ID> <setting> - Get a network setting" ZT_EOL_S);
 	fprintf(out, "  config [<setting>=<value>] - Show/set Android transport policy" ZT_EOL_S);
@@ -544,7 +547,7 @@ static std::string cliFixJsonCRs(const std::string& s)
 static std::string cliDefaultHomePath()
 {
 	std::string homePath = OneService::platformDefaultHomePath();
-#if defined(__UNIX_LIKE__) && !defined(__WINDOWS__)
+#if defined(__UNIX_LIKE__) && ! defined(__WINDOWS__)
 	// Android does not provide /var. When the CLI is run from Termux, use the
 	// sibling var directory where Rethink stores the ZeroTier service token.
 	if (::access("/var", F_OK) != 0) {
@@ -935,11 +938,7 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 			}
 		}
 	}
-	auto portIsBound = [&](uint32_t port) {
-		return hasActualBoundPorts
-			? std::find(actualBoundPorts.begin(), actualBoundPorts.end(), port) != actualBoundPorts.end()
-			: port != 0;
-	};
+	auto portIsBound = [&](uint32_t port) { return hasActualBoundPorts ? std::find(actualBoundPorts.begin(), actualBoundPorts.end(), port) != actualBoundPorts.end() : port != 0; };
 
 	for (const auto& peerData : j["peersByZtAddressAndIP"]) {
 		std::string ztaddr = peerData.value("ztAddress", "");
@@ -973,7 +972,7 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 		}
 		else {
 			std::vector<std::string> portCounters;
-			if (!hasActualBoundPorts || portIsBound(primaryPort)) {
+			if (! hasActualBoundPorts || portIsBound(primaryPort)) {
 				portCounters.push_back(cliStatsFormatBytesCompact(primaryIn) + ":" + cliStatsFormatBytesCompact(primaryOut));
 			}
 			if (portIsBound(secondaryPort)) {
@@ -987,7 +986,8 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 				portCounters.push_back(cliStatsFormatBytesCompact(incoming) + ":" + cliStatsFormatBytesCompact(outgoing));
 			}
 			for (const auto& counter : portCounters) {
-				if (!portUsage.empty()) portUsage += ", ";
+				if (! portUsage.empty())
+					portUsage += ", ";
 				portUsage += counter;
 			}
 		}
@@ -1294,8 +1294,10 @@ static int cli(int argc, char** argv)
 			scode = Http::POST(1024 * 1024, 60000, (const struct sockaddr*)&addr, "/config", requestHeaders, body.c_str(), (unsigned long)body.length(), responseHeaders, responseBody);
 		}
 		if (scode == 200) {
-			if (json) printf("%s", cliFixJsonCRs(responseBody).c_str());
-			else printf("200 config %s" ZT_EOL_S, cliFixJsonCRs(responseBody).c_str());
+			if (json)
+				printf("%s", cliFixJsonCRs(responseBody).c_str());
+			else
+				printf("200 config %s" ZT_EOL_S, cliFixJsonCRs(responseBody).c_str());
 			return 0;
 		}
 		printf("%u config %s" ZT_EOL_S, scode, responseBody.c_str());
@@ -1735,13 +1737,12 @@ static int cli(int argc, char** argv)
 							}
 							printf("\n");
 							for (int i = 0; i < (int)p.size(); i++) {
-								printf(
-									"%2d: %26s %51s %.16llx %12d\n",
-									i,
-									OSUtils::jsonString(p[i]["ifname"], "-").c_str(),
-									OSUtils::jsonString(p[i]["address"], "-").c_str(),
-									(unsigned long long)OSUtils::jsonInt(p[i]["localSocket"], 0),
-									(uint16_t)OSUtils::jsonInt(p[i]["localPort"], 0));
+								printf("%2d: %26s %51s %.16llx %12d\n",
+									   i,
+									   OSUtils::jsonString(p[i]["ifname"], "-").c_str(),
+									   OSUtils::jsonString(p[i]["address"], "-").c_str(),
+									   (unsigned long long)OSUtils::jsonInt(p[i]["localSocket"], 0),
+									   (uint16_t)OSUtils::jsonInt(p[i]["localPort"], 0));
 							}
 							printf("\nidx     lat      pdv    "
 								   "capacity    qual      "
@@ -1751,18 +1752,17 @@ static int cli(int argc, char** argv)
 							}
 							printf("\n");
 							for (int i = 0; i < (int)p.size(); i++) {
-								printf(
-									"%2d: %8.2f %8.2f %10d %7.4f %11d %11d %9d %7d %7d\n",
-									i,
-									OSUtils::jsonDouble(p[i]["latencyMean"], 0),
-									OSUtils::jsonDouble(p[i]["latencyVariance"], 0),
-									(int)OSUtils::jsonInt(p[i]["givenLinkSpeed"], 0),
-									OSUtils::jsonDouble(p[i]["relativeQuality"], 0),
-									(int)OSUtils::jsonInt(p[i]["lastInAge"], 0),
-									(int)OSUtils::jsonInt(p[i]["lastOutAge"], 0),
-									(int)OSUtils::jsonInt(p[i]["eligible"], 0),
-									(int)OSUtils::jsonInt(p[i]["bonded"], 0),
-									(int)OSUtils::jsonInt(p[i]["assignedFlowCount"], 0));
+								printf("%2d: %8.2f %8.2f %10d %7.4f %11d %11d %9d %7d %7d\n",
+									   i,
+									   OSUtils::jsonDouble(p[i]["latencyMean"], 0),
+									   OSUtils::jsonDouble(p[i]["latencyVariance"], 0),
+									   (int)OSUtils::jsonInt(p[i]["givenLinkSpeed"], 0),
+									   OSUtils::jsonDouble(p[i]["relativeQuality"], 0),
+									   (int)OSUtils::jsonInt(p[i]["lastInAge"], 0),
+									   (int)OSUtils::jsonInt(p[i]["lastOutAge"], 0),
+									   (int)OSUtils::jsonInt(p[i]["eligible"], 0),
+									   (int)OSUtils::jsonInt(p[i]["bonded"], 0),
+									   (int)OSUtils::jsonInt(p[i]["assignedFlowCount"], 0));
 							}
 						}
 					}
@@ -1882,15 +1882,14 @@ static int cli(int argc, char** argv)
 							if (aa.length() == 0)
 								aa = "-";
 							const std::string status = OSUtils::jsonString(n["status"], "-");
-							printf(
-								"200 listnetworks %s %s %s %s %s %s %s" ZT_EOL_S,
-								OSUtils::jsonString(n["nwid"], "-").c_str(),
-								OSUtils::jsonString(n["name"], "-").c_str(),
-								OSUtils::jsonString(n["mac"], "-").c_str(),
-								status.c_str(),
-								OSUtils::jsonString(n["type"], "-").c_str(),
-								OSUtils::jsonString(n["portDeviceName"], "-").c_str(),
-								aa.c_str());
+							printf("200 listnetworks %s %s %s %s %s %s %s" ZT_EOL_S,
+								   OSUtils::jsonString(n["nwid"], "-").c_str(),
+								   OSUtils::jsonString(n["name"], "-").c_str(),
+								   OSUtils::jsonString(n["mac"], "-").c_str(),
+								   status.c_str(),
+								   OSUtils::jsonString(n["type"], "-").c_str(),
+								   OSUtils::jsonString(n["portDeviceName"], "-").c_str(),
+								   aa.c_str());
 							if (OSUtils::jsonBool(n["ssoEnabled"], false)) {
 								uint64_t authenticationExpiryTime = n["authenticationExpiryTime"];
 								if (status == "AUTHENTICATION_REQUIRED") {
@@ -1941,13 +1940,36 @@ static int cli(int argc, char** argv)
 			printf("invalid network id" ZT_EOL_S);
 			return 2;
 		}
-		unsigned int scode = Http::DEL(1024 * 1024 * 16, 60000, (const struct sockaddr*)&addr, (std::string("/network/") + arg1).c_str(), requestHeaders, responseHeaders, responseBody);
+		const char* body = "{\"enabled\":false}";
+		requestHeaders["Content-Type"] = "application/json";
+		requestHeaders["Content-Length"] = std::to_string(strlen(body));
+		unsigned int scode = Http::PUT(1024 * 1024 * 16, 60000, (const struct sockaddr*)&addr, (std::string("/network/") + arg1 + "/enabled").c_str(), requestHeaders, body, strlen(body), responseHeaders, responseBody);
 		if (scode == 200) {
 			if (json) {
 				printf("%s", cliFixJsonCRs(responseBody).c_str());
 			}
 			else {
 				printf("200 leave OK" ZT_EOL_S);
+			}
+			return 0;
+		}
+		else {
+			printf("%u %s %s" ZT_EOL_S, scode, command.c_str(), responseBody.c_str());
+			return 1;
+		}
+	}
+	else if (command == "delete" || command == "forget") {
+		if (arg1.length() != 16) {
+			printf("invalid network id" ZT_EOL_S);
+			return 2;
+		}
+		unsigned int scode = Http::DEL(1024 * 1024 * 16, 60000, (const struct sockaddr*)&addr, (std::string("/network/") + arg1).c_str(), requestHeaders, responseHeaders, responseBody);
+		if (scode == 200) {
+			if (json) {
+				printf("%s", cliFixJsonCRs(responseBody).c_str());
+			}
+			else {
+				printf("200 %s OK" ZT_EOL_S, command.c_str());
 			}
 			return 0;
 		}
@@ -2272,7 +2294,7 @@ static int cli(int argc, char** argv)
 				home = user->pw_dir;
 		}
 		char path[PATH_MAX];
-		if (!home || snprintf(path, sizeof(path), "%s/Desktop", home) >= (int)sizeof(path) || access(path, W_OK) != 0) {
+		if (! home || snprintf(path, sizeof(path), "%s/Desktop", home) >= (int)sizeof(path) || access(path, W_OK) != 0) {
 			fprintf(stdout, "%s", dump.str().c_str());
 			return 0;
 		}
@@ -2315,16 +2337,15 @@ static int cli(int argc, char** argv)
 				dump << "MTU: " << curAddr->Mtu << ZT_EOL_S;
 				dump << "MAC: ";
 				char macBuffer[64] = {};
-				snprintf(
-					macBuffer,
-					sizeof(macBuffer),
-					"%02x:%02x:%02x:%02x:%02x:%02x",
-					curAddr->PhysicalAddress[0],
-					curAddr->PhysicalAddress[1],
-					curAddr->PhysicalAddress[2],
-					curAddr->PhysicalAddress[3],
-					curAddr->PhysicalAddress[4],
-					curAddr->PhysicalAddress[5]);
+				snprintf(macBuffer,
+						 sizeof(macBuffer),
+						 "%02x:%02x:%02x:%02x:%02x:%02x",
+						 curAddr->PhysicalAddress[0],
+						 curAddr->PhysicalAddress[1],
+						 curAddr->PhysicalAddress[2],
+						 curAddr->PhysicalAddress[3],
+						 curAddr->PhysicalAddress[4],
+						 curAddr->PhysicalAddress[5]);
 				dump << macBuffer << ZT_EOL_S;
 				dump << "Type: " << curAddr->IfType << ZT_EOL_S;
 				dump << "Addresses:" << ZT_EOL_S;
@@ -3975,7 +3996,7 @@ int __cdecl _tmain(int argc, _TCHAR* argv[])
 int main(int argc, char** argv)
 #endif
 {
-#if defined(__LINUX__) && !defined(__ANDROID__) && ((! defined(__GLIBC__)) || ((__GLIBC__ >= 2) && (__GLIBC_MINOR__ >= 18)))
+#if defined(__LINUX__) && ! defined(__ANDROID__) && ((! defined(__GLIBC__)) || ((__GLIBC__ >= 2) && (__GLIBC_MINOR__ >= 18)))
 	// This corrects for systems with abnormally small defaults (musl) and also
 	// shrinks the stack on systems with large defaults to save a bit of memory.
 	pthread_attr_t tattr;
