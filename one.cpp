@@ -741,6 +741,7 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 		std::string ztaddr;
 		std::string peerRole;
 		bool isPrivateIp;
+		bool isNetworkAddress;
 		std::string countryFlag;
 		std::string rxBytesStr;
 		std::string txBytesStr;
@@ -998,6 +999,7 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 		row.ztaddr = ztaddr;
 		row.peerRole = peerRole;
 		row.isPrivateIp = isPrivateIpLiteral(ipAddressRaw);
+		row.isNetworkAddress = peerData.value("isNetworkAddress", false);
 		row.countryFlag = countryFlag;
 		row.rxBytesStr = rxBytesStr;
 		row.txBytesStr = txBytesStr;
@@ -1036,7 +1038,7 @@ static void cliStatsPrintPeerTable(const nlohmann::json& j)
 	for (const auto& row : rows) {
 		const char* icon = roleEmoji(row.peerRole);
 		std::string ipCol = row.ipAddress;
-		if (row.peerRole == "overlay") {
+		if (row.peerRole == "overlay" && row.isNetworkAddress) {
 			ipCol = std::string("🕸️  ") + row.ipAddress;
 		}
 		else if (row.isPrivateIp) {

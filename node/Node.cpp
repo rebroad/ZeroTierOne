@@ -362,7 +362,8 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 						   uint64_t overlayIn,
 						   uint64_t overlayOut,
 						   uint64_t observedDirectIn,
-						   uint64_t observedRelayedIn) {
+						   uint64_t observedRelayedIn,
+						   bool isNetworkAddress) {
 		char peerText[16], ipText[64];
 		peer.toString(peerText);
 		ip.toIpString(ipText);
@@ -370,6 +371,7 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 		row["ztAddress"] = peerText;
 		row["ipAddress"] = ipText;
 		row["peerRole"] = role;
+		row["isNetworkAddress"] = isNetworkAddress;
 		row["pairBytesIncoming"] = pairIn;
 		row["pairBytesOutgoing"] = pairOut;
 		row["ipBytesIncoming"] = ipIn;
@@ -462,7 +464,8 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 										   0,
 										   0,
 										   entry.second.directPacketsIncoming,
-										   entry.second.relayedPacketsIncoming));
+										   entry.second.relayedPacketsIncoming,
+										   false));
 		}
 	}
 	struct OverlayPeerStats {
@@ -471,6 +474,7 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 		uint64_t incomingPackets = 0;
 		uint64_t outgoingPackets = 0;
 		uint64_t lastSeen = 0;
+		bool isNetworkAddress = false;
 	};
 	std::map<std::pair<Address, InetAddress>, OverlayPeerStats> overlayPeerRows;
 	{
@@ -483,6 +487,7 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 			row.incomingPackets += entry.second.packetsIncoming;
 			row.outgoingPackets += entry.second.packetsOutgoing;
 			row.lastSeen = std::max(row.lastSeen, entry.second.lastSeen);
+			row.isNetworkAddress = row.isNetworkAddress || entry.second.isNetworkAddress;
 		}
 	}
 	std::map<InetAddress, uint64_t> overlayIpIn, overlayIpOut;
@@ -511,7 +516,8 @@ std::string Node::statsJson(unsigned int primaryPort, unsigned int secondaryPort
 									   entry.second.incomingPackets,
 									   entry.second.outgoingPackets,
 									   0,
-									   0));
+									   0,
+									   entry.second.isNetworkAddress));
 	}
 	stats["peersByZtAddressAndIP"] = peerRows;
 	nlohmann::json networkUsage = nlohmann::json::object();
@@ -658,8 +664,21 @@ void Node::observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC&
 		++(incoming ? counts.incoming : counts.outgoing);
 	}
 	const uint64_t now = _now > 0 ? static_cast<uint64_t>(_now) : 0;
+	const SharedPtr<Network> joinedNetwork = network(nwid);
+	auto isNetworkAddress = [&](const InetAddress& ip) {
+		if (! joinedNetwork || (! ip.isV4() && ! ip.isV6()))
+			return false;
+		const NetworkConfig& config = joinedNetwork->config();
+		for (unsigned int i = 0; i < config.staticIpCount; ++i) {
+			if (config.staticIps[i].containsAddress(ip))
+				return true;
+		}
+		return false;
+	};
+	const bool srcIsNetworkAddress = isNetworkAddress(srcIp);
+	const bool dstIsNetworkAddress = isNetworkAddress(dstIp);
 	Mutex::Lock lock(_overlayPairStats_m);
-	auto record = [&](const Address& zt, const InetAddress& ip) {
+	auto record = [&](const Address& zt, const InetAddress& ip, bool ipIsNetworkAddress) {
 		if (! zt || (! ip.isV4() && ! ip.isV6()))
 			return;
 		const auto key = std::make_pair(nwid, std::make_pair(zt, ip.ipOnly()));
@@ -681,12 +700,23 @@ void Node::observeOverlayAddressPairs(uint64_t nwid, const MAC& from, const MAC&
 			entry = _overlayPairStats.insert(std::make_pair(key, OverlayPairObservation())).first;
 		}
 		entry->second.lastSeen = now;
+		entry->second.isNetworkAddress = entry->second.isNetworkAddress || ipIsNetworkAddress;
 		(incoming ? entry->second.bytesIncoming : entry->second.bytesOutgoing) += len;
 		++(incoming ? entry->second.packetsIncoming : entry->second.packetsOutgoing);
 	};
-	record(srcZt, srcIp);
-	if (srcZt != dstZt || srcIp.ipOnly() != dstIp.ipOnly())
-		record(dstZt, dstIp);
+	if (srcIsNetworkAddress && ! dstIsNetworkAddress && srcZt) {
+		record(srcZt, srcIp, true);
+		record(srcZt, dstIp, false);
+	}
+	else if (dstIsNetworkAddress && ! srcIsNetworkAddress && dstZt) {
+		record(dstZt, srcIp, false);
+		record(dstZt, dstIp, true);
+	}
+	else {
+		record(srcZt, srcIp, srcIsNetworkAddress);
+		if (srcZt != dstZt || srcIp.ipOnly() != dstIp.ipOnly())
+			record(dstZt, dstIp, dstIsNetworkAddress);
+	}
 }
 
 std::string Node::overlayLookupJson(bool queryByZtAddress, const Address& queryZtAddress, const InetAddress& queryIpAddress) const

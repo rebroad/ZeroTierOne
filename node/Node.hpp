@@ -347,7 +347,8 @@ class Node : public NetworkController::Sender {
 		uint64_t bytesOutgoing;
 		uint64_t packetsIncoming;
 		uint64_t packetsOutgoing;
-		OverlayPairObservation() : lastSeen(0), bytesIncoming(0), bytesOutgoing(0), packetsIncoming(0), packetsOutgoing(0)
+		bool isNetworkAddress;
+		OverlayPairObservation() : lastSeen(0), bytesIncoming(0), bytesOutgoing(0), packetsIncoming(0), packetsOutgoing(0), isNetworkAddress(false)
 		{
 		}
 	};
