@@ -8,8 +8,9 @@ export TMPDIR
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 ZT_SOURCE_DIR=${ZEROTIER_SOURCE_DIR:-$ROOT}
+ZT_SOURCE_COMMIT=$(git -C "$ZT_SOURCE_DIR" rev-parse HEAD)
 ANDROID_CLI_INCLUDES='-Irustybits/target -isystem ext -Iext/libnatpmp -Iext/prometheus-cpp-lite-1.0/core/include -Iext/prometheus-cpp-lite-1.0/3rdparty/http-client-lite/include -Iext/prometheus-cpp-lite-1.0/simpleapi/include'
-ANDROID_CLI_CXXFLAGS="-include $SCRIPT_DIR/android-cli-compat.h"
+ANDROID_CLI_CXXFLAGS="-include $SCRIPT_DIR/android-cli-compat.h -DZT_BUILD_COMMIT=\\\"$ZT_SOURCE_COMMIT\\\""
 
 if [[ ${ZEROTIER_CLI_BUILD_MODE:-ndk} == termux ]]; then
   TERMUX_BUILD_JOBS=${TERMUX_PKG_MAKE_PROCESSES:-4}
@@ -136,6 +137,6 @@ if [[ ! -s "$CLI_SOURCE_DIR/zerotier-one" ]]; then
 fi
 
 install -m 0755 "$CLI_SOURCE_DIR/zerotier-one" "$OUTPUT_DIR/zerotier-cli"
-printf 'ZeroTierOne source revision: %s\n' "$(git -C "$ZT_SOURCE_DIR" rev-parse --short HEAD 2>/dev/null || printf unknown)" \
+printf 'ZeroTierOne source revision: %s\n' "$ZT_SOURCE_COMMIT" \
   >"$OUTPUT_DIR/BUILD-INFO.txt"
 printf '%s\n' "$OUTPUT_DIR/zerotier-cli"

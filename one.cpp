@@ -98,6 +98,11 @@
 #include <thread>
 #include <vector>
 
+#ifndef ZT_BUILD_COMMIT
+#define ZT_BUILD_COMMIT ""
+#endif
+#define ZT_BUILD_COMMIT_SUFFIX (ZT_BUILD_COMMIT[0] ? ", commit " ZT_BUILD_COMMIT : "")
+
 #ifdef __APPLE__
 #include <SystemConfiguration/SystemConfiguration.h>
 #include <ifaddrs.h>
@@ -488,7 +493,7 @@ struct GeoIpResolver {
 static void cliPrintHelp(const char* pn, FILE* out)
 {
 	fprintf(out,
-			"%s version %d.%d.%d build %d (platform %d arch %d, %s build)" ZT_EOL_S,
+			"%s version %d.%d.%d build %d (platform %d arch %d, %s build%s)" ZT_EOL_S,
 			PROGRAM_NAME,
 			ZEROTIER_ONE_VERSION_MAJOR,
 			ZEROTIER_ONE_VERSION_MINOR,
@@ -496,7 +501,8 @@ static void cliPrintHelp(const char* pn, FILE* out)
 			ZEROTIER_ONE_VERSION_BUILD,
 			ZT_BUILD_PLATFORM,
 			ZT_BUILD_ARCHITECTURE,
-			nativeBuildMode());
+			nativeBuildMode(),
+			ZT_BUILD_COMMIT_SUFFIX);
 	fprintf(out, COPYRIGHT_NOTICE ZT_EOL_S LICENSE_GRANT ZT_EOL_S);
 	fprintf(out, ZT_EOL_S "Usage: %s [-switches] <command/path> [<args>]" ZT_EOL_S "" ZT_EOL_S, pn);
 	fprintf(out, "Available switches:" ZT_EOL_S);
@@ -509,6 +515,7 @@ static void cliPrintHelp(const char* pn, FILE* out)
 	fprintf(out, "  -T-                     - Read authentication token from standard input and cache it" ZT_EOL_S);
 	fprintf(out, ZT_EOL_S "Available commands:" ZT_EOL_S);
 	fprintf(out, "  info                    - Display status info" ZT_EOL_S);
+	fprintf(out, "  version                 - Show CLI and Rethink backend versions" ZT_EOL_S);
 	fprintf(out, "  stats                   - Show peer UDP port usage statistics" ZT_EOL_S);
 	fprintf(out, "  findzt <ip_address>     - Find ZeroTier address(es) observed using an in-network IP" ZT_EOL_S);
 	fprintf(out, "  findip <zt_address>     - Find in-network IP address(es) observed for a ZeroTier address" ZT_EOL_S);
@@ -1174,7 +1181,7 @@ static int cli(int argc, char** argv)
 						cliPrintHelp(argv[0], stdout);
 						return 1;
 					}
-					printf("%d.%d.%d (%s build)" ZT_EOL_S, ZEROTIER_ONE_VERSION_MAJOR, ZEROTIER_ONE_VERSION_MINOR, ZEROTIER_ONE_VERSION_REVISION, nativeBuildMode());
+					printf("%d.%d.%d (%s build%s)" ZT_EOL_S, ZEROTIER_ONE_VERSION_MAJOR, ZEROTIER_ONE_VERSION_MINOR, ZEROTIER_ONE_VERSION_REVISION, nativeBuildMode(), ZT_BUILD_COMMIT_SUFFIX);
 					return 0;
 
 				case 'h':
@@ -1305,6 +1312,36 @@ static int cli(int argc, char** argv)
 		printf("%u config %s" ZT_EOL_S, scode, responseBody.c_str());
 		return 1;
 	}
+	else if (command == "version") {
+		const unsigned int scode = Http::GET(1024 * 1024, 60000, (const struct sockaddr*)&addr, "/rethink/version", requestHeaders, responseHeaders, responseBody);
+		if (scode != 200) {
+			printf("%u version %s" ZT_EOL_S, scode, responseBody.c_str());
+			return 1;
+		}
+		nlohmann::json j;
+		try {
+			j = OSUtils::jsonParse(responseBody);
+		}
+		catch (std::exception& exc) {
+			printf("%u version invalid JSON response (%s)" ZT_EOL_S, scode, exc.what());
+			return 1;
+		}
+		if (! j.is_object()) {
+			printf("%u version invalid JSON response (expected object)" ZT_EOL_S, scode);
+			return 1;
+		}
+		if (json) {
+			j["cliVersion"] = std::string(ZEROTIER_ONE_VERSION_STR);
+			j["cliCommit"] = std::string(ZT_BUILD_COMMIT);
+			j["cliBuild"] = std::string(nativeBuildMode());
+			printf("%s" ZT_EOL_S, OSUtils::jsonDump(j).c_str());
+		}
+		else {
+			printf("ZeroTier CLI: %s (%s build%s)" ZT_EOL_S, ZEROTIER_ONE_VERSION_STR, nativeBuildMode(), ZT_BUILD_COMMIT_SUFFIX);
+			printf("Rethink backend: %s (commit %s)" ZT_EOL_S, OSUtils::jsonString(j["version"], "unknown").c_str(), OSUtils::jsonString(j["commit"], "unknown").c_str());
+		}
+		return 0;
+	}
 	else if ((command == "info") || (command == "status")) {
 		const unsigned int scode = Http::GET(1024 * 1024 * 16, 60000, (const struct sockaddr*)&addr, "/status", requestHeaders, responseHeaders, responseBody);
 
@@ -1333,6 +1370,9 @@ static int cli(int argc, char** argv)
 			else {
 				if (j.is_object()) {
 					printf("200 info %s %s %s" ZT_EOL_S, OSUtils::jsonString(j["address"], "-").c_str(), OSUtils::jsonString(j["version"], "-").c_str(), ((j["tcpFallbackActive"]) ? "TUNNELED" : ((j["online"]) ? "ONLINE" : "OFFLINE")));
+					if (j.contains("rethinkVersion") || j.contains("rethinkCommit")) {
+						printf("Rethink backend: %s (commit %s)" ZT_EOL_S, OSUtils::jsonString(j["rethinkVersion"], "unknown").c_str(), OSUtils::jsonString(j["rethinkCommit"], "unknown").c_str());
+					}
 				}
 			}
 			return 0;
@@ -4098,7 +4138,7 @@ int main(int argc, char** argv)
 					break;
 
 				case 'v':	// Display version
-					printf("%d.%d.%d (%s build)" ZT_EOL_S, ZEROTIER_ONE_VERSION_MAJOR, ZEROTIER_ONE_VERSION_MINOR, ZEROTIER_ONE_VERSION_REVISION, nativeBuildMode());
+					printf("%d.%d.%d (%s build%s)" ZT_EOL_S, ZEROTIER_ONE_VERSION_MAJOR, ZEROTIER_ONE_VERSION_MINOR, ZEROTIER_ONE_VERSION_REVISION, nativeBuildMode(), ZT_BUILD_COMMIT_SUFFIX);
 					return 0;
 
 				case 'i':	// Invoke idtool personality
