@@ -1261,6 +1261,44 @@ static int cli(int argc, char** argv)
 
 	requestHeaders["X-ZT1-Auth"] = authToken;
 
+	// Network names are convenient aliases for commands that otherwise take a
+	// 16-digit network ID. Resolve only against networks already known locally.
+	if ((command == "join") || (command == "leave") || (command == "delete") || (command == "forget") || (command == "set") || (command == "get")) {
+		const bool isNetworkId = (arg1.length() == 16) && std::all_of(arg1.begin(), arg1.end(), [](unsigned char c) { return std::isxdigit(c) != 0; });
+		if (! isNetworkId) {
+			const unsigned int networkCode = Http::GET(1024 * 1024 * 16, 60000, (const struct sockaddr*)&addr, "/network", requestHeaders, responseHeaders, responseBody);
+			if (networkCode != 200) {
+				printf("%u %s unable to resolve network name: %s" ZT_EOL_S, networkCode, command.c_str(), responseBody.c_str());
+				return 1;
+			}
+			nlohmann::json networks;
+			try {
+				networks = OSUtils::jsonParse(responseBody);
+			}
+			catch (...) {
+				printf("%u %s invalid network list response" ZT_EOL_S, networkCode, command.c_str());
+				return 1;
+			}
+			std::string resolved;
+			if (networks.is_array()) {
+				for (const auto& network : networks) {
+					if (! network.is_object() || OSUtils::jsonString(network["name"], "") != arg1)
+						continue;
+					if (! resolved.empty()) {
+						fprintf(stderr, "network name '%s' is ambiguous; use its 16-digit ID\n", arg1.c_str());
+						return 2;
+					}
+					resolved = OSUtils::jsonString(network["nwid"], OSUtils::jsonString(network["id"], ""));
+				}
+			}
+			if (resolved.length() != 16) {
+				fprintf(stderr, "unknown network name '%s'; run 'zerotier-cli listnetworks' to see joined networks\n", arg1.c_str());
+				return 2;
+			}
+			arg1 = resolved;
+		}
+	}
+
 	if ((command.length() > 0) && (command[0] == '/')) {
 		unsigned int scode = Http::GET(1024 * 1024 * 16, 60000, (const struct sockaddr*)&addr, command.c_str(), requestHeaders, responseHeaders, responseBody);
 		if (scode == 200) {
