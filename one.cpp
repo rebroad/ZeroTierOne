@@ -1288,7 +1288,9 @@ static int cli(int argc, char** argv)
 						fprintf(stderr, "network name '%s' is ambiguous; use its 16-digit ID\n", arg1.c_str());
 						return 2;
 					}
-					resolved = OSUtils::jsonString(network["nwid"], OSUtils::jsonString(network["id"], ""));
+					resolved = OSUtils::jsonString(network["nwid"], "");
+					if (resolved.empty())
+						resolved = OSUtils::jsonString(network["id"], "");
 				}
 			}
 			if (resolved.length() != 16) {
