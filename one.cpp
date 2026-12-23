@@ -522,12 +522,12 @@ static void cliPrintHelp(const char* pn, FILE* out)
 	fprintf(out, "  listpeers               - List all peers" ZT_EOL_S);
 	fprintf(out, "  peers                   - List all peers (prettier)" ZT_EOL_S);
 	fprintf(out, "  listnetworks            - List all networks" ZT_EOL_S);
-	fprintf(out, "  join <network ID>          - Join or enable a network" ZT_EOL_S);
-	fprintf(out, "  leave <network ID>         - Disable a network without forgetting it" ZT_EOL_S);
-	fprintf(out, "  delete <network ID>        - Leave and forget a network" ZT_EOL_S);
-	fprintf(out, "  forget <network ID>        - Alias for delete" ZT_EOL_S);
-	fprintf(out, "  set <network ID> <setting> - Set a network setting" ZT_EOL_S);
-	fprintf(out, "  get <network ID> <setting> - Get a network setting" ZT_EOL_S);
+	fprintf(out, "  join <network ID|name>          - Join or enable a network" ZT_EOL_S);
+	fprintf(out, "  leave <network ID|name>         - Disable a network without forgetting it" ZT_EOL_S);
+	fprintf(out, "  delete <network ID|name>        - Leave and forget a network" ZT_EOL_S);
+	fprintf(out, "  forget <network ID|name>        - Alias for delete" ZT_EOL_S);
+	fprintf(out, "  set <network ID|name> <setting> - Set a network setting" ZT_EOL_S);
+	fprintf(out, "  get <network ID|name> <setting> - Get a network setting" ZT_EOL_S);
 	fprintf(out, "  config [<setting>=<value>] - Show/set Android transport policy" ZT_EOL_S);
 	fprintf(out, "  config settings: allowMobileData, allowMeteredWifi, allowSecondaryPort, mobileHotStandby (true/false)" ZT_EOL_S);
 	fprintf(out, "  dump                    - Debug settings dump for support" ZT_EOL_S);
