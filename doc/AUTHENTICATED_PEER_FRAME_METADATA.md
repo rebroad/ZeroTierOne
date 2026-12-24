@@ -14,6 +14,14 @@ For unfragmented wire packets, `Node::processWirePacket()` calls `Switch::onRemo
 
 The authenticated source NodeID from `processWirePacket()` is the origin of the decoded ZeroTier packet; the `remoteIpAddr` is only the observed transport endpoint and may be a relay. Keep these as distinct fields. This packet-level result is not associated with an individual accepted TCP socket, so a listener-wide or source-IP lookup can still associate the wrong peer when several peers share an address.
 
+## Current implementation
+
+The packet path is implemented in this fork. `Node::processWirePacket()` receives the authenticated source address and observed hop count from `Switch::onRemotePacket()`. `Node::recordPeerPort()` keys its IP/ZeroTier-address and endpoint rows with that authenticated source, so different peers sharing one transport endpoint remain separate. `statsJson()` exposes both IP/ZeroTier-address pairs and endpoint pairs; `zerotier-cli stats` keeps its existing IP/ZeroTier-address view and consumes that authenticated association rather than rebuilding it from the peer-path table.
+
+The libzt fork carries the two fields in each received LWIP pbuf. Its TCP passive-open extension callback copies the metadata from the packet that creates the child PCB onto that connection. `zts_getpeerinfo()` reads the connection-scoped value from an accepted TCP socket; it returns a zero NodeID when the connection has no authenticated ZeroTier origin. `worldd` calls this API in `newAcceptedZTConn()` and binds an identity only when it gets a nonzero, valid 40-bit NodeID. It does not infer a visitor from the source IP, MAC, or browser request.
+
+The `port-statistics` example compares raw IP/UDP-source-port counts with authenticated NodeID/endpoint pairs. The libzt `selftest-c` server path calls `zts_getpeerinfo()` after IPv4 and IPv6 accepts and asserts that a remote overlay peer has a nonzero authenticated NodeID. The target compiles. That live server/client mode has not yet been run against a separate ZeroTier node, so runtime attribution, same-IP concurrent peers, local-host unknown identity, and direct-versus-relayed paths remain verification cases.
+
 ## Required propagation
 
 1. At each authenticated virtual-network frame delivery, take the NodeID from the authenticated `Peer` that passed packet authentication and network policy checks. Do not derive it from source MAC/IP fields.
